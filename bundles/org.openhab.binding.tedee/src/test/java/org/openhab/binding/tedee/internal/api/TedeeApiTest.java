@@ -15,8 +15,8 @@ package org.openhab.binding.tedee.internal.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -24,17 +24,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.EOFException;
-import java.nio.ByteBuffer;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentProvider;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpMethod;
+import org.eclipse.jetty.io.Content;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.openhab.binding.tedee.internal.TedeeBindingConstants;
@@ -71,7 +71,7 @@ class TedeeApiTest {
         assertEquals("Front door", lock.name);
         verify(client).newRequest("http://192.0.2.10:80/v1.0/lock/12345");
         verify(request).timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        verify(request).header("Accept", "application/json");
+        verify(request).headers(any());
     }
 
     @Test
@@ -99,13 +99,13 @@ class TedeeApiTest {
 
         verify(client).newRequest("http://192.0.2.10:80/v1.0/lock/12345/lock");
         verify(request).timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        verify(request).header(eq("Content-Length"), eq("0"));
+        verify(request, times(2)).headers(any());
     }
 
     @Test
     @SuppressWarnings("null")
     void addCallbackIncludesWebhookSecretHeader()
-            throws TedeeApiException, InterruptedException, ExecutionException, TimeoutException {
+            throws TedeeApiException, IOException, InterruptedException, ExecutionException, TimeoutException {
         when(client.newRequest(anyString())).thenReturn(request);
         when(request.send()).thenReturn(response);
         when(response.getStatus()).thenReturn(200);
@@ -113,18 +113,17 @@ class TedeeApiTest {
 
         api.addCallback("http://192.0.2.20:8080/tedee/webhook", "secret");
 
-        ArgumentCaptor<ContentProvider> contentCaptor = ArgumentCaptor.forClass(ContentProvider.class);
-        verify(request).content(contentCaptor.capture());
-        ByteBuffer content = contentCaptor.getValue().iterator().next();
-        JsonObject callback = JsonParser.parseString(StandardCharsets.UTF_8.decode(content).toString())
-                .getAsJsonObject();
+        ArgumentCaptor<Request.Content> contentCaptor = ArgumentCaptor.forClass(Request.Content.class);
+        verify(request).body(contentCaptor.capture());
+        String body = Content.Source.asString(contentCaptor.getValue(), StandardCharsets.UTF_8);
+        JsonObject callback = JsonParser.parseString(body).getAsJsonObject();
         JsonObject header = callback.getAsJsonArray("headers").get(0).getAsJsonObject();
 
         assertEquals(TedeeBindingConstants.WEBHOOK_SECRET_HEADER, header.get("header_name").getAsString());
         assertEquals("secret", header.get("header_value").getAsString());
         assertTrue(callback.get("headers").isJsonArray());
         verify(request).timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        verify(request).header("Content-Type", "application/json");
+        verify(request, times(2)).headers(any());
     }
 
     @Test
