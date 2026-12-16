@@ -105,6 +105,16 @@ public class TedeeDoorSensorHandler extends BaseThingHandler {
         updateStatus(ThingStatus.ONLINE);
     }
 
+    /**
+     * Marks the door sensor as gone after a complete door sensor list from the cloud did not contain it.
+     */
+    void updateDoorSensorMissing() {
+        if (disposed) {
+            return;
+        }
+        updateStatus(ThingStatusDetail.GONE, "@text/status.door-sensor.not-found");
+    }
+
     int getDoorSensorId() {
         return doorSensorId;
     }

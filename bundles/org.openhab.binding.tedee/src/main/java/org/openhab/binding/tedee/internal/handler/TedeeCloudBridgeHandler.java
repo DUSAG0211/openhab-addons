@@ -452,22 +452,27 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
 
     private void publishDoorSensorStates(DoorSensorRefreshSession session, List<TedeeDoorSensor> doorSensors,
             List<TedeeLock> locks) {
-        if (!isCurrentSession(session)) {
-            return;
-        }
-
         Map<Integer, String> lockNames = new HashMap<>();
         for (TedeeLock lock : locks) {
             lockNames.put(lock.id, lock.name);
         }
+        Map<Integer, TedeeDoorSensor> doorSensorsById = new HashMap<>();
         for (TedeeDoorSensor doorSensor : doorSensors) {
+            doorSensorsById.put(doorSensor.id, doorSensor);
+        }
+
+        // getDoorSensors() reads every page, so a door sensor missing from a successful response is no longer
+        // assigned to the account.
+        for (Map.Entry<Integer, TedeeDoorSensorHandler> entry : session.handlers().entrySet()) {
             if (!isCurrentSession(session)) {
                 return;
             }
-            TedeeDoorSensorHandler handler = registeredDoorSensors.get(doorSensor.id);
-            if (handler != null && handler == session.handlers().get(doorSensor.id)) {
+            TedeeDoorSensor doorSensor = doorSensorsById.get(entry.getKey());
+            if (doorSensor == null) {
+                entry.getValue().updateDoorSensorMissing();
+            } else {
                 Integer lockId = doorSensor.connectedToLockId;
-                handler.updateDoorSensorData(doorSensor, lockId == null ? null : lockNames.get(lockId));
+                entry.getValue().updateDoorSensorData(doorSensor, lockId == null ? null : lockNames.get(lockId));
             }
         }
     }

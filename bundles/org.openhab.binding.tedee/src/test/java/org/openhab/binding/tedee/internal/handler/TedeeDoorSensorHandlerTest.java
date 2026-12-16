@@ -62,9 +62,19 @@ class TedeeDoorSensorHandlerTest {
         assertEquals(UnDefType.UNDEF, handler.connectedLockState);
     }
 
+    @Test
+    void shouldMarkDoorSensorMissingFromAccountAsGone() {
+        TestableTedeeDoorSensorHandler handler = new TestableTedeeDoorSensorHandler();
+
+        handler.updateDoorSensorMissing();
+
+        assertEquals(ThingStatusDetail.GONE, handler.lastDetail);
+    }
+
     private static final class TestableTedeeDoorSensorHandler extends TedeeDoorSensorHandler {
         private State batteryState = UnDefType.UNDEF;
         private State connectedLockState = UnDefType.UNDEF;
+        private @Nullable ThingStatusDetail lastDetail;
 
         TestableTedeeDoorSensorHandler() {
             super(mock(Thing.class));
@@ -85,6 +95,11 @@ class TedeeDoorSensorHandlerTest {
 
         @Override
         protected void updateStatus(ThingStatus status) {
+        }
+
+        @Override
+        protected void updateStatus(ThingStatusDetail detail, @Nullable String description) {
+            lastDetail = detail;
         }
 
         @Override

@@ -185,10 +185,15 @@ public class TedeeCloudApi implements TedeeClient {
                         HttpStatus.INTERNAL_SERVER_ERROR_500);
             }
             JsonArray array = sensors.getAsJsonArray();
-            for (JsonElement element : array) {
-                if (element.isJsonObject()) {
-                    doorSensors.add(toTedeeDoorSensor(element.getAsJsonObject()));
+            try {
+                for (JsonElement element : array) {
+                    if (element.isJsonObject()) {
+                        doorSensors.add(toTedeeDoorSensor(element.getAsJsonObject()));
+                    }
                 }
+            } catch (RuntimeException e) {
+                throw new TedeeApiException("Invalid Tedee Cloud door sensor data",
+                        HttpStatus.INTERNAL_SERVER_ERROR_500, e);
             }
             if (array.isEmpty() || array.size() < itemsPerPage) {
                 break;

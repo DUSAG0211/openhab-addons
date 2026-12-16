@@ -121,6 +121,18 @@ class TedeeCloudApiTest {
     }
 
     @Test
+    void getDoorSensorsReportsMalformedDoorSensorDataAsApiException()
+            throws InterruptedException, ExecutionException, TimeoutException {
+        when(client.newRequest(anyString())).thenReturn(request);
+        when(request.send()).thenReturn(response);
+        when(response.getStatus()).thenReturn(200);
+        when(response.getContentAsString())
+                .thenReturn("{\"result\":{\"doorSensors\":[{\"id\":456,\"type\":\"sensor\"}]}}");
+
+        assertThrows(TedeeApiException.class, api::getDoorSensors);
+    }
+
+    @Test
     void createPinUsesCloudPinEndpoint()
             throws TedeeApiException, InterruptedException, ExecutionException, TimeoutException {
         when(client.newRequest(anyString())).thenReturn(request);

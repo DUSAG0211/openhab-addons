@@ -228,6 +228,31 @@ class TedeeCloudBridgeHandlerTest {
         }
     }
 
+    @Test
+    void shouldMarkRegisteredDoorSensorMissingFromResponseAsGone() throws Exception {
+        HttpClient client = clientReturning("{\"result\":[]}");
+        Request doorSensorsRequest = mock(Request.class, RETURNS_SELF);
+        ContentResponse doorSensorsResponse = response(HttpStatus.OK_200,
+                "{\"result\":{\"doorSensors\":[{\"id\":456,\"name\":\"Front door sensor\"}]}}");
+        when(client.newRequest(DOOR_SENSORS_URL)).thenReturn(doorSensorsRequest);
+        when(doorSensorsRequest.send()).thenReturn(doorSensorsResponse);
+        TedeeDoorSensorHandler presentSensor = mock(TedeeDoorSensorHandler.class);
+        TedeeDoorSensorHandler missingSensor = mock(TedeeDoorSensorHandler.class);
+
+        TestableTedeeCloudBridgeHandler handler = handler(client);
+        handler.registerDoorSensorHandler(456, presentSensor);
+        handler.registerDoorSensorHandler(789, missingSensor);
+        try {
+            handler.initialize();
+
+            verify(presentSensor, timeout(5000)).updateDoorSensorData(any(), any());
+            verify(missingSensor, timeout(5000)).updateDoorSensorMissing();
+            verify(presentSensor, never()).updateDoorSensorMissing();
+        } finally {
+            handler.dispose();
+        }
+    }
+
     private static HttpClient clientReturning(String keypadsContent) throws Exception {
         HttpClient client = mock(HttpClient.class);
         Request locksRequest = mock(Request.class, RETURNS_SELF);
