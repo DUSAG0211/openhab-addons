@@ -35,8 +35,9 @@ public final class TedeeBindingConstants {
     public static final ThingTypeUID LOCK = new ThingTypeUID(ID, "lock");
     public static final ThingTypeUID CLOUD = new ThingTypeUID(ID, "cloud-bridge");
     public static final ThingTypeUID KEYPAD = new ThingTypeUID(ID, "keypad");
+    public static final ThingTypeUID DOOR_SENSOR = new ThingTypeUID(ID, "door-sensor");
 
-    public static final Set<ThingTypeUID> SUPPORTED = Set.of(BRIDGE, CLOUD, LOCK, KEYPAD);
+    public static final Set<ThingTypeUID> SUPPORTED = Set.of(BRIDGE, CLOUD, LOCK, KEYPAD, DOOR_SENSOR);
 
     public static final String C_LOCK = "lock";
     public static final String C_STATE = "state";
@@ -49,6 +50,7 @@ public final class TedeeBindingConstants {
     public static final String C_KEYPAD_BATTERY = "keypad-battery";
     public static final String C_KEYPAD_CONNECTED = "keypad-connected";
     public static final String C_KEYPAD_CONNECTED_LOCK = "keypad-connected-lock";
+    public static final String C_DOOR_SENSOR_CONNECTED_LOCK = "connected-lock";
 
     public static final String C_PIN_COMMAND = "pin-command";
     public static final String C_PIN = "pin";

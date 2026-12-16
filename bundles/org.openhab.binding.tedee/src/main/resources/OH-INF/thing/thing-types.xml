@@ -136,6 +136,31 @@
 		</config-description>
 	</thing-type>
 
+	<thing-type id="door-sensor">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="cloud-bridge"/>
+		</supported-bridge-type-refs>
+		<label>Tedee Door Sensor</label>
+		<description>State of a Tedee door sensor reported by the Tedee Cloud API.</description>
+		<channels>
+			<channel id="battery" typeId="system.battery-level"/>
+			<channel id="connected-lock" typeId="door-sensor-connected-lock"/>
+		</channels>
+		<properties>
+			<property name="name"/>
+			<property name="serialNumber"/>
+			<property name="deviceType"/>
+			<property name="firmwareVersion"/>
+			<property name="thingTypeVersion">1</property>
+		</properties>
+		<config-description>
+			<parameter name="doorSensorId" type="integer" min="1" required="true">
+				<label>Door Sensor ID</label>
+				<description>Numeric Tedee door sensor ID.</description>
+			</parameter>
+		</config-description>
+	</thing-type>
+
 	<!-- Lock control -->
 	<channel-type id="lock-switch">
 		<item-type>Switch</item-type>
@@ -305,6 +330,16 @@
 		<item-type>String</item-type>
 		<label>Connected Lock</label>
 		<description>Name of the lock connected to the keypad.</description>
+		<tags>
+			<point>Status</point>
+		</tags>
+		<state readOnly="true"/>
+	</channel-type>
+
+	<channel-type id="door-sensor-connected-lock">
+		<item-type>String</item-type>
+		<label>Connected Lock</label>
+		<description>Name of the lock connected to the door sensor.</description>
 		<tags>
 			<point>Status</point>
 		</tags>

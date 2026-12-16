@@ -18,6 +18,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
 import org.openhab.binding.tedee.internal.handler.TedeeBridgeHandler;
 import org.openhab.binding.tedee.internal.handler.TedeeCloudBridgeHandler;
+import org.openhab.binding.tedee.internal.handler.TedeeDoorSensorHandler;
 import org.openhab.binding.tedee.internal.handler.TedeeKeypadHandler;
 import org.openhab.binding.tedee.internal.handler.TedeeLockHandler;
 import org.openhab.core.io.net.http.HttpClientFactory;
@@ -72,6 +73,10 @@ public class TedeeHandlerFactory extends BaseThingHandlerFactory {
 
         if (TedeeBindingConstants.KEYPAD.equals(thingTypeUID)) {
             return new TedeeKeypadHandler(thing);
+        }
+
+        if (TedeeBindingConstants.DOOR_SENSOR.equals(thingTypeUID)) {
+            return new TedeeDoorSensorHandler(thing);
         }
 
         return null;

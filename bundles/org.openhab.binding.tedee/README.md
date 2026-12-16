@@ -103,6 +103,33 @@ Thing keypad frontdoor-keypad "Front Door Keypad" [
 
 The keypad is paired with a lock in Tedee app or webportal; it can not be configured further in Openhab.
 
+### Tedee Door Sensor
+
+Door sensor state is reported by the Tedee Cloud API. The sensor is paired
+with a lock in the Tedee app or web portal and cannot be paired or configured
+through openHAB.
+
+| Parameter      | Type    | Required | Default | Description                   |
+|----------------|---------|---------:|---------|-------------------------------|
+| `doorSensorId` | integer | Yes      | —       | Numeric Tedee door sensor ID  |
+
+The door sensor Thing exposes read-only battery and pairing information:
+
+| Channel ID       | Item Type | Description                          |
+|------------------|-----------|--------------------------------------|
+| `battery`        | Number    | Door sensor battery level in percent |
+| `connected-lock` | String    | Name of the paired Tedee lock        |
+
+Tedee reports the actual open/closed state through the paired lock, so use the
+lock Thing's `door-state` channel for that state. A missing battery value is
+reported as `UNDEF` because Tedee omits stale battery readings.
+
+```java
+Thing door-sensor frontdoor-sensor "Front Door Sensor" [
+    doorSensorId=765432
+]
+```
+
 ### PIN Creation
 
 PINs can be created on a Lock Thing through either the Cloud API or the Local
@@ -566,7 +593,7 @@ The Personal Access Key can be retrieved from the tedee web.
 
 ## Known Limitations
 
-- Door state cannot be fully validated as no supported door sensor available.
+- Door sensor Things expose battery and pairing information; the paired lock Thing exposes the sensor's door state.
 - Additional device information such as RSSI and device revision is not currently exposed as channels or properties.
 - Device settings are currently read-only.
 - Local webhook processing is currently focused on `lock-status-changed`; other documented webhook events continue to be handled through polling/refresh.
@@ -611,6 +638,10 @@ Bridge tedee:cloud-bridge:account "Tedee Cloud" [
     Thing keypad frontdoor-keypad "Front Door Keypad" [
         keypadId=987654
     ]
+
+    Thing door-sensor frontdoor-sensor "Front Door Sensor" [
+        doorSensorId=765432
+    ]
 }
 ```
 
@@ -645,6 +676,8 @@ String TedeeCloudFrontDoorState "Front Door State (Cloud) [%s]" {channel="tedee:
 Number TedeeFrontDoorKeypadBattery "Front Door Keypad Battery [%d %%]" {channel="tedee:keypad:account:frontdoor-keypad:keypad-battery"}
 Switch TedeeFrontDoorKeypadConnected "Front Door Keypad Connected" {channel="tedee:keypad:account:frontdoor-keypad:keypad-connected"}
 String TedeeFrontDoorKeypadLock "Front Door Keypad Lock [%s]" {channel="tedee:keypad:account:frontdoor-keypad:keypad-connected-lock"}
+Number TedeeFrontDoorSensorBattery "Front Door Sensor Battery [%d %%]" {channel="tedee:door-sensor:account:frontdoor-sensor:battery"}
+String TedeeFrontDoorSensorLock "Front Door Sensor Lock [%s]" {channel="tedee:door-sensor:account:frontdoor-sensor:connected-lock"}
 ```
 
 The `lock` channel accepts `ON` and `OFF` commands. Use the `action` channel to send the string commands `LOCK`, `UNLOCK`, `UNLOCK_NO_PULL`, `UNLOCK_OR_PULL`, or `PULL`.

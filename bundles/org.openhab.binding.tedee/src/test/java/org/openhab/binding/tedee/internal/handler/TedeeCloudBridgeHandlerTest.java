@@ -18,8 +18,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.after;
-import static org.mockito.Mockito.any;
-import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -50,6 +48,7 @@ class TedeeCloudBridgeHandlerTest {
 
     private static final String LOCKS_URL = "https://api.tedee.com/api/v37/my/lock/?ItemsPerPage=100&Page=1";
     private static final String KEYPADS_URL = "https://api.tedee.com/api/v37/my/keypad";
+    private static final String DOOR_SENSORS_URL = "https://api.tedee.com/api/v37/my/doorsensor?ItemsPerPage=100&Page=1";
 
     @Test
     void shouldNotRequestKeypadsWithoutRegisteredHandler() throws Exception {
@@ -92,6 +91,30 @@ class TedeeCloudBridgeHandlerTest {
             verify(client).newRequest(LOCKS_URL);
             // The keypad request is only sent after the bridge has gone online.
             verify(client, timeout(5000)).newRequest(KEYPADS_URL);
+            assertTrue(handler.lastStatus == ThingStatus.ONLINE);
+        } finally {
+            handler.dispose();
+        }
+    }
+
+    @Test
+    void shouldRemainOnlineWhenDoorSensorRequestFails() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        Request request = mock(Request.class, RETURNS_SELF);
+        ContentResponse locksResponse = response(HttpStatus.OK_200,
+                "{\"result\":[{\"id\":123,\"name\":\"Front door\"}]}");
+        ContentResponse doorSensorsResponse = response(HttpStatus.FORBIDDEN_403, "");
+        when(client.newRequest(anyString())).thenReturn(request);
+        when(request.send()).thenReturn(locksResponse, doorSensorsResponse);
+
+        TestableTedeeCloudBridgeHandler handler = handler(client);
+        handler.registerDoorSensorHandler(456, mock(TedeeDoorSensorHandler.class));
+        try {
+            handler.initialize();
+
+            assertTrue(handler.online.await(5, TimeUnit.SECONDS));
+            verify(client).newRequest(LOCKS_URL);
+            verify(client, timeout(5000)).newRequest(DOOR_SENSORS_URL);
             assertTrue(handler.lastStatus == ThingStatus.ONLINE);
         } finally {
             handler.dispose();

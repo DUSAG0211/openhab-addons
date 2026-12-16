@@ -42,6 +42,7 @@ import com.google.gson.JsonParser;
  *
  * @author Alex Goll - Initial contribution
  * @author Alexander Goll - Keypad state and PIN creation support
+ * @author Alexander Goll - Door sensor state support
  */
 
 @NonNullByDefault
@@ -49,6 +50,7 @@ public class TedeeCloudApi implements TedeeClient {
 
     private static final String BASE = "https://api.tedee.com/api/v37";
     private static final String LOCKS_PATH = "/my/lock/";
+    private static final String DOOR_SENSORS_PATH = BASE + "/my/doorsensor";
     private static final String LOCK_OPERATION_PATH = "/operation/";
     private static final String LOCK_OPERATION = "lock";
     private static final String UNLOCK_OPERATION = "unlock";
@@ -153,6 +155,47 @@ public class TedeeCloudApi implements TedeeClient {
             throw new TedeeApiException("Invalid Tedee Cloud keypad data", HttpStatus.INTERNAL_SERVER_ERROR_500, e);
         }
         return keypads;
+    }
+
+    /**
+     * Retrieves door sensor state for the door sensors available to the account.
+     *
+     * @return the available door sensors
+     * @throws TedeeApiException if the request fails or the response is invalid
+     */
+    public List<TedeeDoorSensor> getDoorSensors() throws TedeeApiException {
+        List<TedeeDoorSensor> doorSensors = new ArrayList<>();
+        int page = 1;
+        final int itemsPerPage = 100;
+        while (true) {
+            String url = DOOR_SENSORS_PATH + "?ItemsPerPage=" + itemsPerPage + "&Page=" + page;
+            ContentResponse response = execute(client.newRequest(url).method(HttpMethod.GET));
+            if (response.getStatus() != HttpStatus.OK_200) {
+                throw error(response);
+            }
+            JsonObject root = parseObject(response.getContentAsString());
+            JsonElement result = root.get("result");
+            if (result == null || !result.isJsonObject()) {
+                throw new TedeeApiException("Invalid Tedee Cloud door sensor list response",
+                        HttpStatus.INTERNAL_SERVER_ERROR_500);
+            }
+            JsonElement sensors = result.getAsJsonObject().get("doorSensors");
+            if (sensors == null || !sensors.isJsonArray()) {
+                throw new TedeeApiException("Invalid Tedee Cloud door sensor list response",
+                        HttpStatus.INTERNAL_SERVER_ERROR_500);
+            }
+            JsonArray array = sensors.getAsJsonArray();
+            for (JsonElement element : array) {
+                if (element.isJsonObject()) {
+                    doorSensors.add(toTedeeDoorSensor(element.getAsJsonObject()));
+                }
+            }
+            if (array.isEmpty() || array.size() < itemsPerPage) {
+                break;
+            }
+            page++;
+        }
+        return doorSensors;
     }
 
     @Override
@@ -284,6 +327,25 @@ public class TedeeCloudApi implements TedeeClient {
             keypad.batteryLevel = nullableIntValue(deviceState.getAsJsonObject(), "batteryLevel");
         }
         return keypad;
+    }
+
+    private TedeeDoorSensor toTedeeDoorSensor(JsonObject source) {
+        TedeeDoorSensor doorSensor = new TedeeDoorSensor();
+        doorSensor.id = intValue(source, "id", 0);
+        doorSensor.name = stringValue(source, "name", "");
+        doorSensor.serialNumber = stringValue(source, "serialNumber", "");
+        doorSensor.type = intValue(source, "type", 8);
+        doorSensor.connectedToLockId = nullableIntValue(source, "connectedToLockId");
+        if (doorSensor.connectedToLockId == null) {
+            doorSensor.connectedToLockId = nullableIntValue(source, "connectedToId");
+        }
+        doorSensor.softwareVersion = softwareVersion(source);
+
+        JsonElement deviceState = source.get("deviceState");
+        if (deviceState != null && deviceState.isJsonObject()) {
+            doorSensor.batteryLevel = nullableIntValue(deviceState.getAsJsonObject(), "batteryLevel");
+        }
+        return doorSensor;
     }
 
     private JsonObject deviceSettings(JsonObject source) {

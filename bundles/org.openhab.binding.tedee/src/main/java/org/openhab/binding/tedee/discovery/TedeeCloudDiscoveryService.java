@@ -24,6 +24,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.tedee.internal.TedeeBindingConstants;
 import org.openhab.binding.tedee.internal.api.TedeeApiException;
+import org.openhab.binding.tedee.internal.api.TedeeDoorSensor;
 import org.openhab.binding.tedee.internal.api.TedeeKeypad;
 import org.openhab.binding.tedee.internal.api.TedeeLock;
 import org.openhab.binding.tedee.internal.handler.TedeeCloudBridgeHandler;
@@ -42,6 +43,7 @@ import org.slf4j.LoggerFactory;
  *
  * @author Alex Goll - Initial contribution
  * @author Alexander Goll - Keypad discovery support
+ * @author Alexander Goll - Door sensor discovery support
  */
 @NonNullByDefault
 @Component(scope = ServiceScope.PROTOTYPE, service = TedeeCloudDiscoveryService.class)
@@ -59,7 +61,8 @@ public class TedeeCloudDiscoveryService extends AbstractThingHandlerDiscoverySer
      * Creates a discovery service for locks accessible through a Tedee Cloud bridge.
      */
     public TedeeCloudDiscoveryService() {
-        super(TedeeCloudBridgeHandler.class, Set.of(TedeeBindingConstants.LOCK, TedeeBindingConstants.KEYPAD),
+        super(TedeeCloudBridgeHandler.class,
+                Set.of(TedeeBindingConstants.LOCK, TedeeBindingConstants.KEYPAD, TedeeBindingConstants.DOOR_SENSOR),
                 SCAN_TIMEOUT_SECONDS, true);
     }
 
@@ -165,6 +168,25 @@ public class TedeeCloudDiscoveryService extends AbstractThingHandlerDiscoverySer
                 }
             } catch (TedeeApiException e) {
                 logger.debug("Tedee Cloud keypad discovery failed: {}", e.getMessage());
+            }
+
+            try {
+                for (TedeeDoorSensor doorSensor : thingHandler.getDoorSensors()) {
+                    ThingUID thingUID = new ThingUID(TedeeBindingConstants.DOOR_SENSOR, currentBridgeUID,
+                            "door-sensor" + doorSensor.id);
+                    Map<String, Object> properties = new HashMap<>();
+                    properties.put("doorSensorId", doorSensor.id);
+                    String label = doorSensor.name.isBlank()
+                            ? "@text/discovery.door-sensor.label [ \"%s\" ]".formatted(doorSensor.id)
+                            : doorSensor.name;
+                    DiscoveryResult result = DiscoveryResultBuilder.create(thingUID).withBridge(currentBridgeUID)
+                            .withProperties(properties).withLabel(label).withRepresentationProperty("doorSensorId")
+                            .build();
+                    thingDiscovered(result);
+                    logger.debug("Discovered Tedee Cloud door sensor {} '{}' as {}", doorSensor.id, label, thingUID);
+                }
+            } catch (TedeeApiException e) {
+                logger.debug("Tedee Cloud door sensor discovery failed: {}", e.getMessage());
             }
         } catch (TedeeApiException e) {
             logger.warn("Tedee Cloud discovery failed: {}", e.getMessage());

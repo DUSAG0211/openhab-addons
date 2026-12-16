@@ -133,4 +133,42 @@ class TedeeCloudApiTest {
 
         verify(client).newRequest("https://api.tedee.com/api/v37/my/lock/12345/pin");
     }
+
+    @Test
+    void getDoorSensorsUsesCloudDoorSensorEndpoint()
+            throws TedeeApiException, InterruptedException, ExecutionException, TimeoutException {
+        when(client.newRequest(anyString())).thenReturn(request);
+        when(request.send()).thenReturn(response);
+        when(response.getStatus()).thenReturn(200);
+        when(response.getContentAsString()).thenReturn("""
+                {
+                  "result": {
+                    "page": 1,
+                    "itemsPerPage": 100,
+                    "doorSensors": [{
+                      "id": 67890,
+                      "name": "Front door sensor",
+                      "serialNumber": "SENSOR123",
+                      "type": 8,
+                      "connectedToLockId": 12345,
+                      "softwareVersions": [{"version": "1.2.3"}],
+                      "deviceState": {"batteryLevel": 91}
+                    }]
+                  }
+                }
+                """);
+
+        var doorSensors = api.getDoorSensors();
+
+        assertEquals(1, doorSensors.size());
+        TedeeDoorSensor doorSensor = doorSensors.get(0);
+        assertEquals(67890, doorSensor.id);
+        assertEquals("Front door sensor", doorSensor.name);
+        assertEquals("SENSOR123", doorSensor.serialNumber);
+        assertEquals(12345, doorSensor.connectedToLockId);
+        assertEquals(91, doorSensor.batteryLevel);
+        assertEquals("1.2.3", doorSensor.softwareVersion);
+        verify(client).newRequest("https://api.tedee.com/api/v37/my/doorsensor?ItemsPerPage=100&Page=1");
+        verify(request).timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
 }

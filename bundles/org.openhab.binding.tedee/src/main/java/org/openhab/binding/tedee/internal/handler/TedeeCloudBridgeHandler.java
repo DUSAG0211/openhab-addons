@@ -29,6 +29,7 @@ import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.tedee.internal.api.TedeeApiException;
 import org.openhab.binding.tedee.internal.api.TedeeCloudApi;
+import org.openhab.binding.tedee.internal.api.TedeeDoorSensor;
 import org.openhab.binding.tedee.internal.api.TedeeKeypad;
 import org.openhab.binding.tedee.internal.api.TedeeLock;
 import org.openhab.binding.tedee.internal.configuration.TedeeCloudConfiguration;
@@ -52,6 +53,7 @@ import com.google.gson.JsonObject;
  *
  * @author Alex Goll - Initial contribution
  * @author Alexander Goll - Keypad state and PIN creation support
+ * @author Alexander Goll - Door sensor state support
  */
 @NonNullByDefault
 public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeTransportProvider {
@@ -65,11 +67,15 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
     private @Nullable ScheduledFuture<?> job;
     private TedeeCloudConfiguration cfg = new TedeeCloudConfiguration();
     private final Map<Integer, TedeeKeypadHandler> registeredKeypads = new ConcurrentHashMap<>();
+    private final Map<Integer, TedeeDoorSensorHandler> registeredDoorSensors = new ConcurrentHashMap<>();
     private volatile boolean disposed;
     private final AtomicBoolean deviceRefreshQueued = new AtomicBoolean();
     private volatile @Nullable ScheduledFuture<?> deviceRefreshJob;
 
     private record KeypadRefreshSession(TedeeCloudApi api, Map<Integer, TedeeKeypadHandler> handlers) {
+    }
+
+    private record DoorSensorRefreshSession(TedeeCloudApi api, Map<Integer, TedeeDoorSensorHandler> handlers) {
     }
 
     /**
@@ -148,6 +154,10 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
 
     public List<TedeeKeypad> getKeypads() throws TedeeApiException {
         return apiOrThrow().getKeypads();
+    }
+
+    public List<TedeeDoorSensor> getDoorSensors() throws TedeeApiException {
+        return apiOrThrow().getDoorSensors();
     }
 
     /**
@@ -234,6 +244,7 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
             List<TedeeLock> locks = currentApi.getLocks();
             updateStatus(ThingStatus.ONLINE);
             refreshKeypads(currentApi, locks);
+            refreshDoorSensors(currentApi, locks);
         } catch (TedeeApiException e) {
             logger.warn("Tedee Cloud check failed: {}", e.getMessage());
 
@@ -294,6 +305,7 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
 
         api = null;
         registeredKeypads.clear();
+        registeredDoorSensors.clear();
         super.dispose();
     }
 
@@ -307,11 +319,21 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
         registeredKeypads.remove(keypadId, handler);
     }
 
+    void registerDoorSensorHandler(int doorSensorId, TedeeDoorSensorHandler handler) {
+        if (!disposed) {
+            registeredDoorSensors.put(doorSensorId, handler);
+        }
+    }
+
+    void unregisterDoorSensorHandler(int doorSensorId, TedeeDoorSensorHandler handler) {
+        registeredDoorSensors.remove(doorSensorId, handler);
+    }
+
     /**
-     * Requests a refresh of the registered keypads.
+     * Requests a refresh of the registered keypads and door sensors.
      *
      * <p>
-     * Every keypad initialization and every channel REFRESH command calls this method, so at startup it is called
+     * Every device initialization and every channel REFRESH command calls this method, so at startup it is called
      * many times in quick succession. Requests that arrive while a refresh is still queued are merged into that
      * refresh, so each burst causes a single set of cloud requests.
      */
@@ -328,8 +350,10 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
         deviceRefreshQueued.set(false);
         try {
             TedeeCloudApi currentApi = api;
-            if (currentApi != null && !disposed && !registeredKeypads.isEmpty()) {
-                refreshKeypads(currentApi, currentApi.getLocks());
+            if (currentApi != null && !disposed && (!registeredKeypads.isEmpty() || !registeredDoorSensors.isEmpty())) {
+                List<TedeeLock> locks = currentApi.getLocks();
+                refreshKeypads(currentApi, locks);
+                refreshDoorSensors(currentApi, locks);
             }
         } catch (TedeeApiException e) {
             logger.debug("Tedee Cloud lock refresh failed: {}", e.getMessage());
@@ -393,6 +417,57 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
             } else {
                 Integer lockId = keypad.connectedToLockId;
                 entry.getValue().updateKeypadData(keypad, lockId == null ? null : lockNames.get(lockId));
+            }
+        }
+    }
+
+    private void refreshDoorSensors(TedeeCloudApi currentApi, List<TedeeLock> locks) {
+        DoorSensorRefreshSession session = doorSensorRefreshSession(currentApi);
+        if (session == null) {
+            return;
+        }
+
+        try {
+            List<TedeeDoorSensor> doorSensors = session.api().getDoorSensors();
+            if (isCurrentSession(session)) {
+                publishDoorSensorStates(session, doorSensors, locks);
+            }
+        } catch (TedeeApiException e) {
+            logger.debug("Tedee Cloud door sensor refresh failed: {}", e.getMessage());
+        } catch (RuntimeException e) {
+            logger.error("Unexpected error during Tedee Cloud door sensor refresh", e);
+        }
+    }
+
+    private @Nullable DoorSensorRefreshSession doorSensorRefreshSession(TedeeCloudApi currentApi) {
+        if (!isCurrentApi(currentApi) || registeredDoorSensors.isEmpty()) {
+            return null;
+        }
+        return new DoorSensorRefreshSession(currentApi, Map.copyOf(registeredDoorSensors));
+    }
+
+    private boolean isCurrentSession(DoorSensorRefreshSession session) {
+        return isCurrentApi(session.api());
+    }
+
+    private void publishDoorSensorStates(DoorSensorRefreshSession session, List<TedeeDoorSensor> doorSensors,
+            List<TedeeLock> locks) {
+        if (!isCurrentSession(session)) {
+            return;
+        }
+
+        Map<Integer, String> lockNames = new HashMap<>();
+        for (TedeeLock lock : locks) {
+            lockNames.put(lock.id, lock.name);
+        }
+        for (TedeeDoorSensor doorSensor : doorSensors) {
+            if (!isCurrentSession(session)) {
+                return;
+            }
+            TedeeDoorSensorHandler handler = registeredDoorSensors.get(doorSensor.id);
+            if (handler != null && handler == session.handlers().get(doorSensor.id)) {
+                Integer lockId = doorSensor.connectedToLockId;
+                handler.updateDoorSensorData(doorSensor, lockId == null ? null : lockNames.get(lockId));
             }
         }
     }
