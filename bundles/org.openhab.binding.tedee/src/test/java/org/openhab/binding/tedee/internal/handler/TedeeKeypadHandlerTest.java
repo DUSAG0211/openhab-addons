@@ -43,7 +43,7 @@ class TedeeKeypadHandlerTest {
         TedeeKeypad keypad = new TedeeKeypad();
         keypad.isConnected = true;
 
-        handler.updateKeypadData(keypad, null);
+        handler.updateAccessoryData(keypad, null);
 
         assertEquals(OnOffType.ON, handler.connectedState);
         assertEquals(UnDefType.UNDEF, handler.connectedLockState);
@@ -54,7 +54,7 @@ class TedeeKeypadHandlerTest {
         TestableTedeeKeypadHandler handler = new TestableTedeeKeypadHandler();
         TedeeKeypad keypad = new TedeeKeypad();
 
-        handler.updateKeypadData(keypad, "Front door");
+        handler.updateAccessoryData(keypad, "Front door");
 
         assertEquals(UnDefType.UNDEF, handler.connectedState);
         assertEquals(UnDefType.UNDEF, handler.batteryState);
@@ -68,7 +68,7 @@ class TedeeKeypadHandlerTest {
         keypad.isConnected = true;
         keypad.batteryLevel = 80;
 
-        handler.updateKeypadData(keypad, "Front door");
+        handler.updateAccessoryData(keypad, "Front door");
 
         assertEquals(new DecimalType(80), handler.batteryState);
         assertEquals(ThingStatus.ONLINE, handler.lastStatus);
@@ -80,7 +80,7 @@ class TedeeKeypadHandlerTest {
         TedeeKeypad keypad = new TedeeKeypad();
         keypad.isConnected = false;
 
-        handler.updateKeypadData(keypad, null);
+        handler.updateAccessoryData(keypad, null);
 
         assertEquals(OnOffType.OFF, handler.connectedState);
         assertEquals(ThingStatusDetail.COMMUNICATION_ERROR, handler.lastDetail);
@@ -90,7 +90,7 @@ class TedeeKeypadHandlerTest {
     void shouldMarkKeypadMissingFromAccountAsGone() {
         TestableTedeeKeypadHandler handler = new TestableTedeeKeypadHandler();
 
-        handler.updateKeypadMissing();
+        handler.updateAccessoryMissing();
 
         assertEquals(ThingStatusDetail.GONE, handler.lastDetail);
     }
@@ -110,9 +110,9 @@ class TedeeKeypadHandlerTest {
         protected void updateState(String channelId, State state) {
             if (TedeeBindingConstants.C_KEYPAD_CONNECTED.equals(channelId)) {
                 connectedState = state;
-            } else if (TedeeBindingConstants.C_KEYPAD_CONNECTED_LOCK.equals(channelId)) {
+            } else if (TedeeBindingConstants.C_CONNECTED_LOCK.equals(channelId)) {
                 connectedLockState = state;
-            } else if (TedeeBindingConstants.C_KEYPAD_BATTERY.equals(channelId)) {
+            } else if (TedeeBindingConstants.C_BATTERY.equals(channelId)) {
                 batteryState = state;
             }
         }

@@ -42,7 +42,7 @@ class TedeeDoorSensorHandlerTest {
         TedeeDoorSensor sensor = new TedeeDoorSensor();
         sensor.batteryLevel = 91;
 
-        handler.updateDoorSensorData(sensor, "Front door");
+        handler.updateAccessoryData(sensor, "Front door");
 
         assertEquals(new DecimalType(91), handler.batteryState);
         assertEquals(new StringType("Front door"), handler.connectedLockState);
@@ -53,10 +53,10 @@ class TedeeDoorSensorHandlerTest {
         TestableTedeeDoorSensorHandler handler = new TestableTedeeDoorSensorHandler();
         TedeeDoorSensor sensor = new TedeeDoorSensor();
         sensor.batteryLevel = 91;
-        handler.updateDoorSensorData(sensor, "Front door");
+        handler.updateAccessoryData(sensor, "Front door");
 
         sensor.batteryLevel = null;
-        handler.updateDoorSensorData(sensor, null);
+        handler.updateAccessoryData(sensor, null);
 
         assertEquals(UnDefType.UNDEF, handler.batteryState);
         assertEquals(UnDefType.UNDEF, handler.connectedLockState);
@@ -66,7 +66,7 @@ class TedeeDoorSensorHandlerTest {
     void shouldMarkDoorSensorMissingFromAccountAsGone() {
         TestableTedeeDoorSensorHandler handler = new TestableTedeeDoorSensorHandler();
 
-        handler.updateDoorSensorMissing();
+        handler.updateAccessoryMissing();
 
         assertEquals(ThingStatusDetail.GONE, handler.lastDetail);
     }
@@ -84,7 +84,7 @@ class TedeeDoorSensorHandlerTest {
         protected void updateState(String channelId, State state) {
             if (TedeeBindingConstants.C_BATTERY.equals(channelId)) {
                 batteryState = state;
-            } else if (TedeeBindingConstants.C_DOOR_SENSOR_CONNECTED_LOCK.equals(channelId)) {
+            } else if (TedeeBindingConstants.C_CONNECTED_LOCK.equals(channelId)) {
                 connectedLockState = state;
             }
         }

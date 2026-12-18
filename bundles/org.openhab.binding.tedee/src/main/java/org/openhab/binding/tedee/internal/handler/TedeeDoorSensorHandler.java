@@ -13,21 +13,10 @@
 package org.openhab.binding.tedee.internal.handler;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jdt.annotation.Nullable;
-import org.openhab.binding.tedee.internal.TedeeBindingConstants;
 import org.openhab.binding.tedee.internal.api.TedeeDoorSensor;
 import org.openhab.binding.tedee.internal.configuration.TedeeDoorSensorConfiguration;
-import org.openhab.core.library.types.DecimalType;
-import org.openhab.core.library.types.StringType;
-import org.openhab.core.thing.Bridge;
-import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
-import org.openhab.core.thing.ThingStatusDetail;
-import org.openhab.core.thing.binding.BaseThingHandler;
-import org.openhab.core.types.Command;
-import org.openhab.core.types.RefreshType;
-import org.openhab.core.types.UnDefType;
 
 /**
  * Updates state channels for a Tedee Cloud door sensor.
@@ -39,88 +28,29 @@ import org.openhab.core.types.UnDefType;
  * @author Alexander Goll - Initial contribution
  */
 @NonNullByDefault
-public class TedeeDoorSensorHandler extends BaseThingHandler {
-    private int doorSensorId;
-    private volatile boolean disposed;
+public class TedeeDoorSensorHandler extends TedeeCloudAccessoryHandler<TedeeDoorSensor> {
 
     public TedeeDoorSensorHandler(Thing thing) {
-        super(thing);
+        super(thing, "@text/status.door-sensor.id-required", "@text/status.door-sensor.not-found");
     }
 
     @Override
-    public void initialize() {
-        disposed = false;
-        doorSensorId = getConfigAs(TedeeDoorSensorConfiguration.class).doorSensorId;
-        if (doorSensorId <= 0) {
-            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Door sensor ID is required");
-            return;
-        }
-
-        TedeeCloudBridgeHandler bridgeHandler = getBridgeHandler();
-        if (bridgeHandler == null) {
-            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
-            return;
-        }
-
-        bridgeHandler.registerDoorSensorHandler(doorSensorId, this);
-        updateStatus(ThingStatus.UNKNOWN);
-        bridgeHandler.refreshDevices();
+    protected int configuredAccessoryId() {
+        return getConfigAs(TedeeDoorSensorConfiguration.class).doorSensorId;
     }
 
     @Override
-    public void dispose() {
-        disposed = true;
-        TedeeCloudBridgeHandler bridgeHandler = getBridgeHandler();
-        if (bridgeHandler != null) {
-            bridgeHandler.unregisterDoorSensorHandler(doorSensorId, this);
-        }
-        super.dispose();
+    protected void register(TedeeCloudBridgeHandler bridgeHandler, int id) {
+        bridgeHandler.registerDoorSensorHandler(id, this);
     }
 
     @Override
-    public void handleCommand(ChannelUID channelUID, Command command) {
-        if (command instanceof RefreshType) {
-            TedeeCloudBridgeHandler bridgeHandler = getBridgeHandler();
-            if (bridgeHandler != null) {
-                bridgeHandler.refreshDevices();
-            }
-        }
+    protected void unregister(TedeeCloudBridgeHandler bridgeHandler, int id) {
+        bridgeHandler.unregisterDoorSensorHandler(id, this);
     }
 
-    void updateDoorSensorData(TedeeDoorSensor sensor, @Nullable String connectedLockName) {
-        if (disposed) {
-            return;
-        }
-
-        Integer batteryLevel = sensor.batteryLevel;
-        updateState(TedeeBindingConstants.C_BATTERY,
-                batteryLevel == null ? UnDefType.UNDEF : new DecimalType(batteryLevel.intValue()));
-        updateState(TedeeBindingConstants.C_DOOR_SENSOR_CONNECTED_LOCK,
-                connectedLockName == null ? UnDefType.UNDEF : new StringType(connectedLockName));
-
-        updateProperty("name", sensor.name);
-        updateProperty("serialNumber", sensor.serialNumber);
-        updateProperty("deviceType", Integer.toString(sensor.type));
-        updateProperty("firmwareVersion", sensor.softwareVersion);
+    @Override
+    protected void publishAccessoryState(TedeeDoorSensor doorSensor) {
         updateStatus(ThingStatus.ONLINE);
-    }
-
-    /**
-     * Marks the door sensor as gone after a complete door sensor list from the cloud did not contain it.
-     */
-    void updateDoorSensorMissing() {
-        if (disposed) {
-            return;
-        }
-        updateStatus(ThingStatusDetail.GONE, "@text/status.door-sensor.not-found");
-    }
-
-    int getDoorSensorId() {
-        return doorSensorId;
-    }
-
-    private @Nullable TedeeCloudBridgeHandler getBridgeHandler() {
-        Bridge bridge = getBridge();
-        return bridge != null && bridge.getHandler() instanceof TedeeCloudBridgeHandler handler ? handler : null;
     }
 }

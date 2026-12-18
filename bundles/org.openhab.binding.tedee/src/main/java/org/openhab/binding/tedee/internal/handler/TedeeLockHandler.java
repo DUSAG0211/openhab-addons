@@ -14,9 +14,11 @@
 package org.openhab.binding.tedee.internal.handler;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -57,9 +59,21 @@ import com.google.gson.JsonParser;
 @NonNullByDefault
 public class TedeeLockHandler extends BaseThingHandler {
     private static final String PIN_ACTION_FIELD = "action";
-    private static final String PIN_WEEKDAYS_FIELD = "weekDays";
-    private static final Set<String> PIN_REQUEST_FIELDS = Set.of("pin", "alias", "startDate", "endDate", "dayStartTime",
-            "dayEndTime", PIN_WEEKDAYS_FIELD);
+    private static final String PIN_CREATE_ACTION = "CREATE";
+    private static final Set<String> PIN_REQUEST_FIELDS = Set.of(TedeePinRequestValidator.PIN,
+            TedeePinRequestValidator.ALIAS, TedeePinRequestValidator.START_DATE, TedeePinRequestValidator.END_DATE,
+            TedeePinRequestValidator.DAY_START_TIME, TedeePinRequestValidator.DAY_END_TIME,
+            TedeePinRequestValidator.WEEKDAYS);
+    private static final List<String> PIN_ACCESS_WINDOW_FIELDS = List.of(TedeePinRequestValidator.START_DATE,
+            TedeePinRequestValidator.END_DATE, TedeePinRequestValidator.DAY_START_TIME,
+            TedeePinRequestValidator.DAY_END_TIME);
+    /** PIN input channels whose value is echoed as channel state, mapped to their PIN request field. */
+    private static final Map<String, String> PIN_INPUT_FIELDS = Map.of(TedeeBindingConstants.C_PIN_ALIAS,
+            TedeePinRequestValidator.ALIAS, TedeeBindingConstants.C_PIN_START_DATE, TedeePinRequestValidator.START_DATE,
+            TedeeBindingConstants.C_PIN_END_DATE, TedeePinRequestValidator.END_DATE,
+            TedeeBindingConstants.C_PIN_DAY_START_TIME, TedeePinRequestValidator.DAY_START_TIME,
+            TedeeBindingConstants.C_PIN_DAY_END_TIME, TedeePinRequestValidator.DAY_END_TIME,
+            TedeeBindingConstants.C_PIN_WEEKDAYS, TedeePinRequestValidator.WEEKDAYS);
 
     private volatile TedeeLockConfiguration cfg = new TedeeLockConfiguration();
     private @Nullable ScheduledFuture<?> job;
@@ -68,13 +82,8 @@ public class TedeeLockHandler extends BaseThingHandler {
 
     private long commandGeneration;
     private boolean disposed;
-    private @Nullable String pin;
-    private @Nullable String pinAlias;
-    private @Nullable String pinStartDate;
-    private @Nullable String pinEndDate;
-    private @Nullable String pinDayStartTime;
-    private @Nullable String pinDayEndTime;
-    private @Nullable String pinWeekdays;
+    private volatile @Nullable String pin;
+    private final Map<String, String> pinInputs = new ConcurrentHashMap<>();
 
     /**
      * Creates a handler for a Tedee lock.
@@ -155,36 +164,15 @@ public class TedeeLockHandler extends BaseThingHandler {
         } else if (TedeeBindingConstants.C_ACTION.equals(c.getId()) && x instanceof StringType) {
             queueAction(provider, deviceId, x.toString().toUpperCase(Locale.ROOT));
         } else if (x instanceof StringType stringCommand) {
-            switch (c.getId()) {
-                case TedeeBindingConstants.C_PIN -> pin = stringCommand.toString();
-                case TedeeBindingConstants.C_PIN_ALIAS -> {
-                    pinAlias = stringCommand.toString();
-                    updateState(TedeeBindingConstants.C_PIN_ALIAS, stringCommand);
-                }
-                case TedeeBindingConstants.C_PIN_START_DATE -> {
-                    pinStartDate = stringCommand.toString();
-                    updateState(TedeeBindingConstants.C_PIN_START_DATE, stringCommand);
-                }
-                case TedeeBindingConstants.C_PIN_END_DATE -> {
-                    pinEndDate = stringCommand.toString();
-                    updateState(TedeeBindingConstants.C_PIN_END_DATE, stringCommand);
-                }
-                case TedeeBindingConstants.C_PIN_DAY_START_TIME -> {
-                    pinDayStartTime = stringCommand.toString();
-                    updateState(TedeeBindingConstants.C_PIN_DAY_START_TIME, stringCommand);
-                }
-                case TedeeBindingConstants.C_PIN_DAY_END_TIME -> {
-                    pinDayEndTime = stringCommand.toString();
-                    updateState(TedeeBindingConstants.C_PIN_DAY_END_TIME, stringCommand);
-                }
-                case TedeeBindingConstants.C_PIN_WEEKDAYS -> {
-                    pinWeekdays = stringCommand.toString();
-                    updateState(TedeeBindingConstants.C_PIN_WEEKDAYS, stringCommand);
-                }
-                case TedeeBindingConstants.C_PIN_COMMAND ->
-                    queuePinCreate(provider, deviceId, stringCommand.toString());
-                default -> {
-                }
+            String channelId = c.getId();
+            String pinField = PIN_INPUT_FIELDS.get(channelId);
+            if (TedeeBindingConstants.C_PIN.equals(channelId)) {
+                pin = stringCommand.toString();
+            } else if (pinField != null) {
+                pinInputs.put(pinField, stringCommand.toString());
+                updateState(channelId, stringCommand);
+            } else if (TedeeBindingConstants.C_PIN_COMMAND.equals(channelId)) {
+                queuePinCreate(provider, deviceId, stringCommand.toString());
             }
         }
     }
@@ -202,11 +190,11 @@ public class TedeeLockHandler extends BaseThingHandler {
             }
         } catch (InvalidPinRequestException e) {
             updateState(TedeeBindingConstants.C_PIN_RESULT,
-                    new StringType("ERROR: invalid PIN request: " + e.getMessage()));
+                    pinResult(TedeePinMessage.INVALID_REQUEST_REASON, e.getMessage()));
             return;
         } catch (RuntimeException e) {
             // Other parser messages may quote the command, which contains the PIN.
-            updateState(TedeeBindingConstants.C_PIN_RESULT, new StringType("ERROR: invalid PIN request"));
+            updateState(TedeeBindingConstants.C_PIN_RESULT, pinResult(TedeePinMessage.INVALID_REQUEST));
             return;
         } finally {
             // A PIN input is consumed by one creation attempt so a later CREATE cannot silently reuse it.
@@ -223,16 +211,32 @@ public class TedeeLockHandler extends BaseThingHandler {
 
     private void runQueuedPinCreate(TedeeTransportProvider provider, int deviceId, JsonObject request,
             long generation) {
-        if (!isCurrentGeneration(generation) || !provider.ready() || !isCurrentGeneration(generation)) {
+        if (!isCurrentGeneration(generation) || !provider.ready()) {
             return;
         }
 
         try {
             provider.createPin(deviceId, request);
-            updatePinResult(generation, new StringType("CREATED"));
+            updatePinResult(generation, pinResult(TedeePinMessage.CREATED));
         } catch (TedeeApiException e) {
-            updatePinResult(generation, new StringType("ERROR: " + e.getMessage()));
+            updatePinResult(generation, pinResult(TedeePinMessage.API_ERROR, String.valueOf(e.getMessage())));
         }
+    }
+
+    private void updateSwitch(String channelId, @Nullable Integer value) {
+        if (value != null) {
+            updateState(channelId, OnOffType.from(value.intValue() != 0));
+        }
+    }
+
+    private void updateNumber(String channelId, @Nullable Integer value) {
+        if (value != null) {
+            updateState(channelId, new DecimalType(value.intValue()));
+        }
+    }
+
+    private static StringType pinResult(TedeePinMessage message, Object... arguments) {
+        return new StringType(message.format(arguments));
     }
 
     private boolean isCurrentGeneration(long generation) {
@@ -251,27 +255,22 @@ public class TedeeLockHandler extends BaseThingHandler {
 
     private void clearPinInputs() {
         pin = null;
-        pinAlias = null;
-        pinStartDate = null;
-        pinEndDate = null;
-        pinDayStartTime = null;
-        pinDayEndTime = null;
-        pinWeekdays = null;
+        pinInputs.clear();
     }
 
     private JsonObject createPinRequest() {
         JsonObject request = new JsonObject();
-        if (pin != null) {
-            request.addProperty("pin", pin);
+        String currentPin = pin;
+        if (currentPin != null) {
+            request.addProperty(TedeePinRequestValidator.PIN, currentPin);
         }
-        request.addProperty("alias", pinAlias == null ? "" : pinAlias);
-        addIfPresent(request, "startDate", pinStartDate);
-        addIfPresent(request, "endDate", pinEndDate);
-        addIfPresent(request, "dayStartTime", pinDayStartTime);
-        addIfPresent(request, "dayEndTime", pinDayEndTime);
-        String weekdays = pinWeekdays;
+        request.addProperty(TedeePinRequestValidator.ALIAS, pinInputs.getOrDefault(TedeePinRequestValidator.ALIAS, ""));
+        for (String field : PIN_ACCESS_WINDOW_FIELDS) {
+            addIfPresent(request, field, pinInputs.get(field));
+        }
+        String weekdays = pinInputs.get(TedeePinRequestValidator.WEEKDAYS);
         if (weekdays != null && !weekdays.isBlank()) {
-            request.addProperty("weekDays", weekdaysMask(weekdays));
+            request.addProperty(TedeePinRequestValidator.WEEKDAYS, weekdaysMask(weekdays));
         }
         return request;
     }
@@ -292,22 +291,22 @@ public class TedeeLockHandler extends BaseThingHandler {
             String name = entry.getKey();
             JsonElement value = entry.getValue();
             if (PIN_ACTION_FIELD.equals(name)) {
-                if (!value.isJsonPrimitive() || !"CREATE".equalsIgnoreCase(value.getAsString())) {
-                    throw new InvalidPinRequestException("only the CREATE action is supported");
+                if (!value.isJsonPrimitive() || !PIN_CREATE_ACTION.equalsIgnoreCase(value.getAsString())) {
+                    throw new InvalidPinRequestException(TedeePinMessage.ACTION_UNSUPPORTED);
                 }
-            } else if (PIN_WEEKDAYS_FIELD.equals(name) && !value.isJsonNull()) {
+            } else if (TedeePinRequestValidator.WEEKDAYS.equals(name) && !value.isJsonNull()) {
                 if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
-                    throw new InvalidPinRequestException("weekDays must be a list of day numbers from 1 to 7");
+                    throw new InvalidPinRequestException(TedeePinMessage.WEEKDAYS_FORMAT);
                 }
                 request.addProperty(name, weekdaysMask(value.getAsString()));
             } else if (PIN_REQUEST_FIELDS.contains(name) && (value.isJsonPrimitive() || value.isJsonNull())) {
                 request.add(name, value);
             } else {
-                throw new InvalidPinRequestException("unsupported field " + name);
+                throw new InvalidPinRequestException(TedeePinMessage.UNSUPPORTED_FIELD, name);
             }
         }
-        if (!request.has("alias")) {
-            request.addProperty("alias", "");
+        if (!request.has(TedeePinRequestValidator.ALIAS)) {
+            request.addProperty(TedeePinRequestValidator.ALIAS, "");
         }
         return request;
     }
@@ -325,7 +324,7 @@ public class TedeeLockHandler extends BaseThingHandler {
         for (String entry : days.split(",")) {
             String day = entry.trim();
             if (!day.matches("[1-7]")) {
-                throw new InvalidPinRequestException("weekdays must be day numbers from 1 to 7");
+                throw new InvalidPinRequestException(TedeePinMessage.WEEKDAYS_FORMAT);
             }
             mask |= 1 << (Integer.parseInt(day) - 1);
         }
@@ -396,74 +395,34 @@ public class TedeeLockHandler extends BaseThingHandler {
 
                 updateState(TedeeBindingConstants.C_STATE, new StringType(state(l.state)));
 
-                if (l.doorState != null) {
-                    updateState(TedeeBindingConstants.C_DOOR, new StringType(door(l.doorState.intValue())));
+                Integer doorState = l.doorState;
+                if (doorState != null) {
+                    updateState(TedeeBindingConstants.C_DOOR, new StringType(door(doorState.intValue())));
                 }
-                if (l.batteryLevel != null) {
-                    updateState(TedeeBindingConstants.C_BATTERY, new DecimalType(l.batteryLevel.intValue()));
-                }
-                if (l.isCharging != null) {
-                    updateState(TedeeBindingConstants.C_CHARGING, OnOffType.from(l.isCharging != 0));
-                }
-                if (l.jammed != null) {
-                    updateState(TedeeBindingConstants.C_JAMMED, OnOffType.from(l.jammed != 0));
-                }
-                if (l.isConnected != null) {
-                    updateState(TedeeBindingConstants.C_CONNECTED, OnOffType.from(l.isConnected != 0));
-                }
+                updateNumber(TedeeBindingConstants.C_BATTERY, l.batteryLevel);
+                updateSwitch(TedeeBindingConstants.C_CHARGING, l.isCharging);
+                updateSwitch(TedeeBindingConstants.C_JAMMED, l.jammed);
+                updateSwitch(TedeeBindingConstants.C_CONNECTED, l.isConnected);
 
                 TedeeLock.DeviceSettings settings = l.deviceSettings;
                 if (settings != null) {
-                    if (settings.autoLockEnabled != null) {
-                        updateState(TedeeBindingConstants.C_AUTO_LOCK_ENABLED,
-                                OnOffType.from(settings.autoLockEnabled != 0));
-                    }
-                    if (settings.autoLockDelay != null) {
-                        updateState(TedeeBindingConstants.C_AUTO_LOCK_DELAY,
-                                new DecimalType(settings.autoLockDelay.intValue()));
-                    }
-                    if (settings.autoLockImplicitEnabled != null) {
-                        updateState(TedeeBindingConstants.C_AUTO_LOCK_IMPLICIT_ENABLED,
-                                OnOffType.from(settings.autoLockImplicitEnabled != 0));
-                    }
-                    if (settings.autoLockImplicitDelay != null) {
-                        updateState(TedeeBindingConstants.C_AUTO_LOCK_IMPLICIT_DELAY,
-                                new DecimalType(settings.autoLockImplicitDelay.intValue()));
-                    }
-                    if (settings.pullSpringEnabled != null) {
-                        updateState(TedeeBindingConstants.C_PULL_SPRING_ENABLED,
-                                OnOffType.from(settings.pullSpringEnabled != 0));
-                    }
-                    if (settings.pullSpringDuration != null) {
-                        updateState(TedeeBindingConstants.C_PULL_SPRING_DURATION,
-                                new DecimalType(settings.pullSpringDuration.intValue()));
-                    }
-                    if (settings.autoPullSpringEnabled != null) {
-                        updateState(TedeeBindingConstants.C_AUTO_PULL_SPRING_ENABLED,
-                                OnOffType.from(settings.autoPullSpringEnabled != 0));
-                    }
-                    if (settings.postponedLockEnabled != null) {
-                        updateState(TedeeBindingConstants.C_POSTPONED_LOCK_ENABLED,
-                                OnOffType.from(settings.postponedLockEnabled != 0));
-                    }
-                    if (settings.postponedLockDelay != null) {
-                        updateState(TedeeBindingConstants.C_POSTPONED_LOCK_DELAY,
-                                new DecimalType(settings.postponedLockDelay.intValue()));
-                    }
-                    if (settings.buttonLockEnabled != null) {
-                        updateState(TedeeBindingConstants.C_BUTTON_LOCK_ENABLED,
-                                OnOffType.from(settings.buttonLockEnabled != 0));
-                    }
-                    if (settings.buttonUnlockEnabled != null) {
-                        updateState(TedeeBindingConstants.C_BUTTON_UNLOCK_ENABLED,
-                                OnOffType.from(settings.buttonUnlockEnabled != 0));
-                    }
+                    updateSwitch(TedeeBindingConstants.C_AUTO_LOCK_ENABLED, settings.autoLockEnabled);
+                    updateNumber(TedeeBindingConstants.C_AUTO_LOCK_DELAY, settings.autoLockDelay);
+                    updateSwitch(TedeeBindingConstants.C_AUTO_LOCK_IMPLICIT_ENABLED, settings.autoLockImplicitEnabled);
+                    updateNumber(TedeeBindingConstants.C_AUTO_LOCK_IMPLICIT_DELAY, settings.autoLockImplicitDelay);
+                    updateSwitch(TedeeBindingConstants.C_PULL_SPRING_ENABLED, settings.pullSpringEnabled);
+                    updateNumber(TedeeBindingConstants.C_PULL_SPRING_DURATION, settings.pullSpringDuration);
+                    updateSwitch(TedeeBindingConstants.C_AUTO_PULL_SPRING_ENABLED, settings.autoPullSpringEnabled);
+                    updateSwitch(TedeeBindingConstants.C_POSTPONED_LOCK_ENABLED, settings.postponedLockEnabled);
+                    updateNumber(TedeeBindingConstants.C_POSTPONED_LOCK_DELAY, settings.postponedLockDelay);
+                    updateSwitch(TedeeBindingConstants.C_BUTTON_LOCK_ENABLED, settings.buttonLockEnabled);
+                    updateSwitch(TedeeBindingConstants.C_BUTTON_UNLOCK_ENABLED, settings.buttonUnlockEnabled);
                 }
 
-                updateProperty("name", l.name);
-                updateProperty("serialNumber", l.serialNumber);
-                updateProperty("deviceType", "" + l.type);
-                updateProperty("firmwareVersion", l.version);
+                updateProperty(TedeeBindingConstants.PROPERTY_NAME, l.name);
+                updateProperty(TedeeBindingConstants.PROPERTY_SERIAL_NUMBER, l.serialNumber);
+                updateProperty(TedeeBindingConstants.PROPERTY_DEVICE_TYPE, "" + l.type);
+                updateProperty(TedeeBindingConstants.PROPERTY_FIRMWARE_VERSION, l.version);
 
                 updateStatus(ThingStatus.ONLINE);
             }

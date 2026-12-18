@@ -174,7 +174,7 @@ class TedeeCloudBridgeHandlerTest {
 
             releaseOldKeypadRequest.countDown();
             assertTrue(oldKeypadRequestFinished.await(5, TimeUnit.SECONDS));
-            verify(replacementHandler, never()).updateKeypadData(any(), anyString());
+            verify(replacementHandler, never()).updateAccessoryData(any(), anyString());
 
             releaseNewLockRequest.countDown();
         } finally {
@@ -196,9 +196,9 @@ class TedeeCloudBridgeHandlerTest {
         try {
             handler.initialize();
 
-            verify(presentKeypad, timeout(5000)).updateKeypadData(any(), any());
-            verify(missingKeypad, timeout(5000)).updateKeypadMissing();
-            verify(presentKeypad, never()).updateKeypadMissing();
+            verify(presentKeypad, timeout(5000)).updateAccessoryData(any(), any());
+            verify(missingKeypad, timeout(5000)).updateAccessoryMissing();
+            verify(presentKeypad, never()).updateAccessoryMissing();
         } finally {
             handler.dispose();
         }
@@ -213,7 +213,7 @@ class TedeeCloudBridgeHandlerTest {
         handler.registerKeypadHandler(456, keypad);
         try {
             handler.initialize();
-            verify(keypad, timeout(5000)).updateKeypadData(any(), any());
+            verify(keypad, timeout(5000)).updateAccessoryData(any(), any());
 
             handler.refreshDevices();
             handler.refreshDevices();
@@ -221,8 +221,8 @@ class TedeeCloudBridgeHandlerTest {
 
             // One update from the initial check and one from the merged refresh; the bounded wait lets any
             // additional refresh run so that it would be counted.
-            verify(keypad, timeout(5000).times(2)).updateKeypadData(any(), any());
-            verify(keypad, after(2000).times(2)).updateKeypadData(any(), any());
+            verify(keypad, timeout(5000).times(2)).updateAccessoryData(any(), any());
+            verify(keypad, after(2000).times(2)).updateAccessoryData(any(), any());
         } finally {
             handler.dispose();
         }
@@ -245,9 +245,9 @@ class TedeeCloudBridgeHandlerTest {
         try {
             handler.initialize();
 
-            verify(presentSensor, timeout(5000)).updateDoorSensorData(any(), any());
-            verify(missingSensor, timeout(5000)).updateDoorSensorMissing();
-            verify(presentSensor, never()).updateDoorSensorMissing();
+            verify(presentSensor, timeout(5000)).updateAccessoryData(any(), any());
+            verify(missingSensor, timeout(5000)).updateAccessoryMissing();
+            verify(presentSensor, never()).updateAccessoryMissing();
         } finally {
             handler.dispose();
         }

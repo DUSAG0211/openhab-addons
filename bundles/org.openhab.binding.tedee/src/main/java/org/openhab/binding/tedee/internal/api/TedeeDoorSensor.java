@@ -13,7 +13,6 @@
 package org.openhab.binding.tedee.internal.api;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jdt.annotation.Nullable;
 
 /**
  * Cloud state returned for a Tedee door sensor.
@@ -21,12 +20,5 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Alexander Goll - Initial contribution
  */
 @NonNullByDefault
-public class TedeeDoorSensor {
-    public int id;
-    public String name = "";
-    public String serialNumber = "";
-    public int type;
-    public String softwareVersion = "";
-    public @Nullable Integer connectedToLockId;
-    public @Nullable Integer batteryLevel;
+public class TedeeDoorSensor extends TedeeCloudAccessory {
 }

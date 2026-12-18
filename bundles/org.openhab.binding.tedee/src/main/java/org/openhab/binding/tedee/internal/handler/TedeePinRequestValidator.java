@@ -37,7 +37,7 @@ import com.google.gson.JsonObject;
  * </ul>
  *
  * <p>
- * The messages of {@link InvalidPinRequestException} are shown on the {@code pin-result} channel and therefore never
+ * The reasons of {@link InvalidPinRequestException} are shown on the {@code pin-result} channel and therefore never
  * contain request values.
  *
  * @author Alexander Goll - Initial contribution
@@ -45,12 +45,13 @@ import com.google.gson.JsonObject;
 @NonNullByDefault
 final class TedeePinRequestValidator {
 
-    private static final String PIN = "pin";
-    private static final String ALIAS = "alias";
-    private static final String START_DATE = "startDate";
-    private static final String END_DATE = "endDate";
-    private static final String DAY_START_TIME = "dayStartTime";
-    private static final String DAY_END_TIME = "dayEndTime";
+    static final String PIN = "pin";
+    static final String ALIAS = "alias";
+    static final String START_DATE = "startDate";
+    static final String END_DATE = "endDate";
+    static final String DAY_START_TIME = "dayStartTime";
+    static final String DAY_END_TIME = "dayEndTime";
+    static final String WEEKDAYS = "weekDays";
 
     private static final int LOCAL_ALIAS_MAX_BYTES = 32;
     private static final long LOCAL_MAX_TIMESTAMP = Integer.MAX_VALUE;
@@ -68,13 +69,13 @@ final class TedeePinRequestValidator {
     static void checkCloudRequest(JsonObject request) {
         String pin = checkPin(request);
         if (pin.chars().distinct().count() < 3) {
-            throw new InvalidPinRequestException("the PIN must contain at least 3 different digits");
+            throw new InvalidPinRequestException(TedeePinMessage.PIN_DISTINCT_DIGITS);
         }
         if (isSequence(pin, 1) || isSequence(pin, -1)) {
-            throw new InvalidPinRequestException("the PIN must not be an ascending or descending sequence");
+            throw new InvalidPinRequestException(TedeePinMessage.PIN_SEQUENCE);
         }
         if (checkAlias(request).isEmpty()) {
-            throw new InvalidPinRequestException("an alias is required by the Tedee Cloud API");
+            throw new InvalidPinRequestException(TedeePinMessage.ALIAS_REQUIRED);
         }
         for (String field : new String[] { START_DATE, END_DATE, DAY_START_TIME, DAY_END_TIME }) {
             checkCloudDateTime(request, field);
@@ -90,24 +91,24 @@ final class TedeePinRequestValidator {
     static void checkLocalRequest(JsonObject request) {
         checkPin(request);
         if (checkAlias(request).getBytes(StandardCharsets.UTF_8).length > LOCAL_ALIAS_MAX_BYTES) {
-            throw new InvalidPinRequestException("the alias must not be longer than 32 bytes");
+            throw new InvalidPinRequestException(TedeePinMessage.ALIAS_LENGTH, Integer.toString(LOCAL_ALIAS_MAX_BYTES));
         }
         long startDate = localNumber(request, START_DATE, LOCAL_MAX_TIMESTAMP);
         long endDate = localNumber(request, END_DATE, LOCAL_MAX_TIMESTAMP);
         if (startDate != 0 && endDate != 0 && endDate <= startDate) {
-            throw new InvalidPinRequestException("endDate must be after startDate");
+            throw new InvalidPinRequestException(TedeePinMessage.END_DATE_ORDER);
         }
         long dayStartTime = localNumber(request, DAY_START_TIME, LOCAL_MAX_DAY_TIME);
         long dayEndTime = localNumber(request, DAY_END_TIME, LOCAL_MAX_DAY_TIME);
         if (dayStartTime != 0 && dayEndTime != 0 && dayEndTime < dayStartTime) {
-            throw new InvalidPinRequestException("dayEndTime must not be before dayStartTime");
+            throw new InvalidPinRequestException(TedeePinMessage.DAY_TIME_ORDER);
         }
     }
 
     private static String checkPin(JsonObject request) {
         JsonElement value = request.get(PIN);
         if (value == null || !value.isJsonPrimitive() || !value.getAsString().matches("[0-9]{5,8}")) {
-            throw new InvalidPinRequestException("the PIN must contain 5 to 8 digits");
+            throw new InvalidPinRequestException(TedeePinMessage.PIN_LENGTH);
         }
         return value.getAsString();
     }
@@ -115,7 +116,7 @@ final class TedeePinRequestValidator {
     private static String checkAlias(JsonObject request) {
         JsonElement value = request.get(ALIAS);
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
-            throw new InvalidPinRequestException("the alias must be text");
+            throw new InvalidPinRequestException(TedeePinMessage.ALIAS_TEXT);
         }
         return value.getAsString();
     }
@@ -142,7 +143,7 @@ final class TedeePinRequestValidator {
                 // reported below
             }
         }
-        throw new InvalidPinRequestException(field + " must be an ISO-8601 date-time for the Tedee Cloud API");
+        throw new InvalidPinRequestException(TedeePinMessage.CLOUD_DATE_TIME, field);
     }
 
     private static long localNumber(JsonObject request, String field, long max) {
@@ -157,8 +158,7 @@ final class TedeePinRequestValidator {
                 return number.longValue();
             }
         }
-        throw new InvalidPinRequestException(
-                field + " must be a whole number from 0 to " + max + " for the Tedee Bridge API");
+        throw new InvalidPinRequestException(TedeePinMessage.LOCAL_NUMBER, field, Long.toString(max));
     }
 
     /**
@@ -168,8 +168,8 @@ final class TedeePinRequestValidator {
     static final class InvalidPinRequestException extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
-        InvalidPinRequestException(String message) {
-            super(message);
+        InvalidPinRequestException(TedeePinMessage reason, String... arguments) {
+            super(reason.format((Object[]) arguments));
         }
     }
 }

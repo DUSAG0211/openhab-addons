@@ -103,6 +103,7 @@
 			<property name="firmwareVersion"/>
 			<property name="thingTypeVersion">1</property>
 		</properties>
+		<representation-property>deviceId</representation-property>
 
 		<config-description>
 			<parameter name="deviceId" type="integer" min="1" required="true">
@@ -124,10 +125,17 @@
 		<label>Tedee Keypad</label>
 		<description>State of a Tedee keypad reported by the Tedee Cloud API.</description>
 		<channels>
-			<channel id="keypad-battery" typeId="system.battery-level"/>
+			<channel id="battery" typeId="system.battery-level"/>
 			<channel id="keypad-connected" typeId="keypad-connected"/>
-			<channel id="keypad-connected-lock" typeId="keypad-connected-lock"/>
+			<channel id="connected-lock" typeId="connected-lock"/>
 		</channels>
+		<properties>
+			<property name="name"/>
+			<property name="serialNumber"/>
+			<property name="deviceType"/>
+			<property name="firmwareVersion"/>
+		</properties>
+		<representation-property>keypadId</representation-property>
 		<config-description>
 			<parameter name="keypadId" type="integer" min="1" required="true">
 				<label>Keypad ID</label>
@@ -144,15 +152,15 @@
 		<description>State of a Tedee door sensor reported by the Tedee Cloud API.</description>
 		<channels>
 			<channel id="battery" typeId="system.battery-level"/>
-			<channel id="connected-lock" typeId="door-sensor-connected-lock"/>
+			<channel id="connected-lock" typeId="connected-lock"/>
 		</channels>
 		<properties>
 			<property name="name"/>
 			<property name="serialNumber"/>
 			<property name="deviceType"/>
 			<property name="firmwareVersion"/>
-			<property name="thingTypeVersion">1</property>
 		</properties>
+		<representation-property>doorSensorId</representation-property>
 		<config-description>
 			<parameter name="doorSensorId" type="integer" min="1" required="true">
 				<label>Door Sensor ID</label>
@@ -326,20 +334,10 @@
 		<state readOnly="true"/>
 	</channel-type>
 
-	<channel-type id="keypad-connected-lock">
+	<channel-type id="connected-lock">
 		<item-type>String</item-type>
 		<label>Connected Lock</label>
-		<description>Name of the lock connected to the keypad.</description>
-		<tags>
-			<point>Status</point>
-		</tags>
-		<state readOnly="true"/>
-	</channel-type>
-
-	<channel-type id="door-sensor-connected-lock">
-		<item-type>String</item-type>
-		<label>Connected Lock</label>
-		<description>Name of the lock connected to the door sensor.</description>
+		<description>Name of the lock the accessory is paired with.</description>
 		<tags>
 			<point>Status</point>
 		</tags>

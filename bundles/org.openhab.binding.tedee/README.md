@@ -61,9 +61,9 @@ The Lock Thing exposes the following channels.
 
 ### Lock Control
 
-| Channel ID | Item Type | Read | Command                                    | Description                     |
-|------------|-----------|-----:|--------------------------------------------|---------------------------------|
-| `lock`     | Switch    | Yes  | `ON` / `OFF`                               | Lock or unlock the Tedee lock   |
+| Channel ID | Item Type | Read | Command                                                      | Description                     |
+|------------|-----------|-----:|--------------------------------------------------------------|---------------------------------|
+| `lock`     | Switch    | Yes  | `ON` / `OFF`                                                 | Lock or unlock the Tedee lock   |
 | `action`   | String    | No   | `LOCK`, `UNLOCK`, `UNLOCK_NO_PULL`, `UNLOCK_OR_PULL`, `PULL` | Execute a specific Tedee action |
 
 The `lock` channel is the simple Switch interface:
@@ -87,11 +87,15 @@ When the Tedee lock has automatic pull spring enabled, normal `UNLOCK` can also 
 The Cloud API exposes these read-only keypad channels. The Local Bridge API
 does not expose a separate keypad device endpoint.
 
-| Channel ID             | Item Type | Description                              |
-|------------------------|-----------|------------------------------------------|
-| `keypad-battery`       | Number    | Keypad battery level in percent          |
-| `keypad-connected`     | Switch    | Whether the keypad is connected          |
-| `keypad-connected-lock` | String    | Name of the connected lock              |
+| Channel ID         | Item Type | Description                     |
+|--------------------|-----------|---------------------------------|
+| `battery`          | Number    | Keypad battery level in percent |
+| `keypad-connected` | Switch    | Whether the keypad is connected |
+| `connected-lock`   | String    | Name of the paired Tedee lock   |
+
+`keypad-connected` is `UNDEF` and the Thing status `UNKNOWN` while the cloud
+does not report a connection state. A missing battery value is reported as
+`UNDEF` because Tedee omits stale battery readings.
 
 A keypad is configured below the Cloud Bridge using its numeric Tedee ID:
 
@@ -151,6 +155,7 @@ The separate input channels are `pin`, `pin-alias`, `pin-start-date`,
 Send `CREATE` to `pin-command` after setting those fields. `pin-result`
 reports `CREATED`, or an error with the reason, for example
 `ERROR: invalid PIN request: an alias is required by the Tedee Cloud API`.
+These texts are not translated, so rules can compare against them.
 
 The request is checked against the rules of the API used by the Lock's bridge
 before it is sent:
@@ -264,11 +269,11 @@ Writing settings is not currently implemented.
 
 ### Thing Properties
 
-The Lock Thing exposes these properties:
+The Lock, Keypad and Door Sensor Things expose these properties:
 
 | Property          | Description                                         |
 |-------------------|-----------------------------------------------------|
-| `name`            | Tedee lock name                                     |
+| `name`            | Tedee device name                                   |
 | `serialNumber`    | Tedee serial number                                 |
 | `deviceType`      | Tedee device type                                   |
 | `firmwareVersion` | Firmware/software version reported by the Tedee API |
@@ -673,9 +678,9 @@ String TedeeFrontDoorPinCommand "Front Door PIN Command" (gTedee) {channel="tede
 String TedeeFrontDoorPinResult "Front Door PIN Result [%s]" (gTedee) {channel="tedee:lock:home:frontdoor:pin-result"}
 Switch TedeeCloudFrontDoorLock "Front Door Lock (Cloud)" {channel="tedee:lock:account:frontdoor-cloud:lock"}
 String TedeeCloudFrontDoorState "Front Door State (Cloud) [%s]" {channel="tedee:lock:account:frontdoor-cloud:state"}
-Number TedeeFrontDoorKeypadBattery "Front Door Keypad Battery [%d %%]" {channel="tedee:keypad:account:frontdoor-keypad:keypad-battery"}
+Number TedeeFrontDoorKeypadBattery "Front Door Keypad Battery [%d %%]" {channel="tedee:keypad:account:frontdoor-keypad:battery"}
 Switch TedeeFrontDoorKeypadConnected "Front Door Keypad Connected" {channel="tedee:keypad:account:frontdoor-keypad:keypad-connected"}
-String TedeeFrontDoorKeypadLock "Front Door Keypad Lock [%s]" {channel="tedee:keypad:account:frontdoor-keypad:keypad-connected-lock"}
+String TedeeFrontDoorKeypadLock "Front Door Keypad Lock [%s]" {channel="tedee:keypad:account:frontdoor-keypad:connected-lock"}
 Number TedeeFrontDoorSensorBattery "Front Door Sensor Battery [%d %%]" {channel="tedee:door-sensor:account:frontdoor-sensor:battery"}
 String TedeeFrontDoorSensorLock "Front Door Sensor Lock [%s]" {channel="tedee:door-sensor:account:frontdoor-sensor:connected-lock"}
 ```

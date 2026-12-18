@@ -28,6 +28,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
 import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.tedee.internal.api.TedeeApiException;
+import org.openhab.binding.tedee.internal.api.TedeeCloudAccessory;
 import org.openhab.binding.tedee.internal.api.TedeeCloudApi;
 import org.openhab.binding.tedee.internal.api.TedeeDoorSensor;
 import org.openhab.binding.tedee.internal.api.TedeeKeypad;
@@ -72,10 +73,9 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
     private final AtomicBoolean deviceRefreshQueued = new AtomicBoolean();
     private volatile @Nullable ScheduledFuture<?> deviceRefreshJob;
 
-    private record KeypadRefreshSession(TedeeCloudApi api, Map<Integer, TedeeKeypadHandler> handlers) {
-    }
-
-    private record DoorSensorRefreshSession(TedeeCloudApi api, Map<Integer, TedeeDoorSensorHandler> handlers) {
+    @FunctionalInterface
+    private interface AccessoryLoader<A extends TedeeCloudAccessory> {
+        List<A> load(TedeeCloudApi api) throws TedeeApiException;
     }
 
     /**
@@ -243,8 +243,7 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
         try {
             List<TedeeLock> locks = currentApi.getLocks();
             updateStatus(ThingStatus.ONLINE);
-            refreshKeypads(currentApi, locks);
-            refreshDoorSensors(currentApi, locks);
+            refreshAccessories(currentApi, locks);
         } catch (TedeeApiException e) {
             logger.warn("Tedee Cloud check failed: {}", e.getMessage());
 
@@ -351,9 +350,7 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
         try {
             TedeeCloudApi currentApi = api;
             if (currentApi != null && !disposed && (!registeredKeypads.isEmpty() || !registeredDoorSensors.isEmpty())) {
-                List<TedeeLock> locks = currentApi.getLocks();
-                refreshKeypads(currentApi, locks);
-                refreshDoorSensors(currentApi, locks);
+                refreshAccessories(currentApi, currentApi.getLocks());
             }
         } catch (TedeeApiException e) {
             logger.debug("Tedee Cloud lock refresh failed: {}", e.getMessage());
@@ -362,118 +359,51 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
         }
     }
 
-    private void refreshKeypads(TedeeCloudApi currentApi, List<TedeeLock> locks) {
-        KeypadRefreshSession session = keypadRefreshSession(currentApi);
-        if (session == null) {
-            return;
+    private void refreshAccessories(TedeeCloudApi currentApi, List<TedeeLock> locks) {
+        Map<Integer, String> lockNames = new HashMap<>();
+        for (TedeeLock lock : locks) {
+            lockNames.put(lock.id, lock.name);
         }
-
-        try {
-            List<TedeeKeypad> keypads = session.api().getKeypads();
-            if (isCurrentSession(session)) {
-                publishKeypadStates(session, keypads, locks);
-            }
-        } catch (TedeeApiException e) {
-            logger.debug("Tedee Cloud keypad refresh failed: {}", e.getMessage());
-        } catch (RuntimeException e) {
-            logger.error("Unexpected error during Tedee Cloud keypad refresh", e);
-        }
+        // The keypad endpoint is not paged and getDoorSensors() reads every page, so an accessory missing from a
+        // successful response is no longer assigned to the account.
+        refreshAccessories(currentApi, registeredKeypads, TedeeCloudApi::getKeypads, lockNames, "keypad");
+        refreshAccessories(currentApi, registeredDoorSensors, TedeeCloudApi::getDoorSensors, lockNames, "door sensor");
     }
 
-    private @Nullable KeypadRefreshSession keypadRefreshSession(TedeeCloudApi currentApi) {
-        if (!isCurrentApi(currentApi) || registeredKeypads.isEmpty()) {
-            return null;
+    private <A extends TedeeCloudAccessory> void refreshAccessories(TedeeCloudApi currentApi,
+            Map<Integer, ? extends TedeeCloudAccessoryHandler<A>> registered, AccessoryLoader<A> loader,
+            Map<Integer, String> lockNames, String accessoryName) {
+        if (!isCurrentApi(currentApi) || registered.isEmpty()) {
+            return;
         }
-        return new KeypadRefreshSession(currentApi, Map.copyOf(registeredKeypads));
+        // Handlers registered during the request are updated by the refresh their registration requested.
+        Map<Integer, ? extends TedeeCloudAccessoryHandler<A>> handlers = Map.copyOf(registered);
+        try {
+            Map<Integer, A> accessoriesById = new HashMap<>();
+            for (A accessory : loader.load(currentApi)) {
+                accessoriesById.put(accessory.id, accessory);
+            }
+            for (Map.Entry<Integer, ? extends TedeeCloudAccessoryHandler<A>> entry : handlers.entrySet()) {
+                if (!isCurrentApi(currentApi)) {
+                    return;
+                }
+                @Nullable
+                A accessory = accessoriesById.get(entry.getKey());
+                if (accessory == null) {
+                    entry.getValue().updateAccessoryMissing();
+                } else {
+                    Integer lockId = accessory.connectedToLockId;
+                    entry.getValue().updateAccessoryData(accessory, lockId == null ? null : lockNames.get(lockId));
+                }
+            }
+        } catch (TedeeApiException e) {
+            logger.debug("Tedee Cloud {} refresh failed: {}", accessoryName, e.getMessage());
+        } catch (RuntimeException e) {
+            logger.error("Unexpected error during Tedee Cloud {} refresh", accessoryName, e);
+        }
     }
 
     private boolean isCurrentApi(TedeeCloudApi currentApi) {
         return !disposed && Objects.equals(api, currentApi);
-    }
-
-    private boolean isCurrentSession(KeypadRefreshSession session) {
-        return isCurrentApi(session.api());
-    }
-
-    private void publishKeypadStates(KeypadRefreshSession session, List<TedeeKeypad> keypads, List<TedeeLock> locks) {
-        Map<Integer, String> lockNames = new HashMap<>();
-        for (TedeeLock lock : locks) {
-            lockNames.put(lock.id, lock.name);
-        }
-        Map<Integer, TedeeKeypad> keypadsById = new HashMap<>();
-        for (TedeeKeypad keypad : keypads) {
-            keypadsById.put(keypad.id, keypad);
-        }
-
-        // The keypad endpoint is not paged, so a keypad missing from a successful response is no longer assigned
-        // to the account.
-        for (Map.Entry<Integer, TedeeKeypadHandler> entry : session.handlers().entrySet()) {
-            if (!isCurrentSession(session)) {
-                return;
-            }
-            TedeeKeypad keypad = keypadsById.get(entry.getKey());
-            if (keypad == null) {
-                entry.getValue().updateKeypadMissing();
-            } else {
-                Integer lockId = keypad.connectedToLockId;
-                entry.getValue().updateKeypadData(keypad, lockId == null ? null : lockNames.get(lockId));
-            }
-        }
-    }
-
-    private void refreshDoorSensors(TedeeCloudApi currentApi, List<TedeeLock> locks) {
-        DoorSensorRefreshSession session = doorSensorRefreshSession(currentApi);
-        if (session == null) {
-            return;
-        }
-
-        try {
-            List<TedeeDoorSensor> doorSensors = session.api().getDoorSensors();
-            if (isCurrentSession(session)) {
-                publishDoorSensorStates(session, doorSensors, locks);
-            }
-        } catch (TedeeApiException e) {
-            logger.debug("Tedee Cloud door sensor refresh failed: {}", e.getMessage());
-        } catch (RuntimeException e) {
-            logger.error("Unexpected error during Tedee Cloud door sensor refresh", e);
-        }
-    }
-
-    private @Nullable DoorSensorRefreshSession doorSensorRefreshSession(TedeeCloudApi currentApi) {
-        if (!isCurrentApi(currentApi) || registeredDoorSensors.isEmpty()) {
-            return null;
-        }
-        return new DoorSensorRefreshSession(currentApi, Map.copyOf(registeredDoorSensors));
-    }
-
-    private boolean isCurrentSession(DoorSensorRefreshSession session) {
-        return isCurrentApi(session.api());
-    }
-
-    private void publishDoorSensorStates(DoorSensorRefreshSession session, List<TedeeDoorSensor> doorSensors,
-            List<TedeeLock> locks) {
-        Map<Integer, String> lockNames = new HashMap<>();
-        for (TedeeLock lock : locks) {
-            lockNames.put(lock.id, lock.name);
-        }
-        Map<Integer, TedeeDoorSensor> doorSensorsById = new HashMap<>();
-        for (TedeeDoorSensor doorSensor : doorSensors) {
-            doorSensorsById.put(doorSensor.id, doorSensor);
-        }
-
-        // getDoorSensors() reads every page, so a door sensor missing from a successful response is no longer
-        // assigned to the account.
-        for (Map.Entry<Integer, TedeeDoorSensorHandler> entry : session.handlers().entrySet()) {
-            if (!isCurrentSession(session)) {
-                return;
-            }
-            TedeeDoorSensor doorSensor = doorSensorsById.get(entry.getKey());
-            if (doorSensor == null) {
-                entry.getValue().updateDoorSensorMissing();
-            } else {
-                Integer lockId = doorSensor.connectedToLockId;
-                entry.getValue().updateDoorSensorData(doorSensor, lockId == null ? null : lockNames.get(lockId));
-            }
-        }
     }
 }

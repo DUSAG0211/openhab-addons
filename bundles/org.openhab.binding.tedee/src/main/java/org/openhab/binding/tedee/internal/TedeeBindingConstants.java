@@ -39,6 +39,15 @@ public final class TedeeBindingConstants {
 
     public static final Set<ThingTypeUID> SUPPORTED = Set.of(BRIDGE, CLOUD, LOCK, KEYPAD, DOOR_SENSOR);
 
+    public static final String CONFIG_DEVICE_ID = "deviceId";
+    public static final String CONFIG_KEYPAD_ID = "keypadId";
+    public static final String CONFIG_DOOR_SENSOR_ID = "doorSensorId";
+
+    public static final String PROPERTY_NAME = "name";
+    public static final String PROPERTY_SERIAL_NUMBER = "serialNumber";
+    public static final String PROPERTY_DEVICE_TYPE = "deviceType";
+    public static final String PROPERTY_FIRMWARE_VERSION = "firmwareVersion";
+
     public static final String C_LOCK = "lock";
     public static final String C_STATE = "state";
     public static final String C_DOOR = "door-state";
@@ -47,10 +56,8 @@ public final class TedeeBindingConstants {
     public static final String C_JAMMED = "jammed";
     public static final String C_CONNECTED = "connected";
     public static final String C_ACTION = "action";
-    public static final String C_KEYPAD_BATTERY = "keypad-battery";
     public static final String C_KEYPAD_CONNECTED = "keypad-connected";
-    public static final String C_KEYPAD_CONNECTED_LOCK = "keypad-connected-lock";
-    public static final String C_DOOR_SENSOR_CONNECTED_LOCK = "connected-lock";
+    public static final String C_CONNECTED_LOCK = "connected-lock";
 
     public static final String C_PIN_COMMAND = "pin-command";
     public static final String C_PIN = "pin";
