@@ -503,6 +503,9 @@ public class TedeeLockHandler extends BaseThingHandler {
         updateStatus(ThingStatus.ONLINE);
     }
 
+    /**
+     * Schedules a refresh after a webhook reported changed lock settings, so the new settings are read from the lock.
+     */
     void handleSettingsWebhook() {
         logger.debug("Scheduling Tedee lock refresh after settings webhook for lock {}", cfg.deviceId);
         scheduleRefresh(0);

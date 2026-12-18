@@ -240,6 +240,13 @@ public class TedeeBridgeHandler extends BaseBridgeHandler implements TedeeTransp
         apiOrThrow().unlockOrPull(id);
     }
 
+    /**
+     * Creates a PIN on the specified Tedee lock.
+     *
+     * @param id the identifier of the lock
+     * @param pin the PIN creation request, already checked against the API rules
+     * @throws TedeeApiException if the API request fails
+     */
     @Override
     public void createPin(int id, JsonObject pin) throws TedeeApiException {
         apiOrThrow().createPin(id, pin);
@@ -385,6 +392,12 @@ public class TedeeBridgeHandler extends BaseBridgeHandler implements TedeeTransp
         return url.endsWith(CALLBACK_PATH);
     }
 
+    /**
+     * Checks a webhook secret presented by a caller in constant time.
+     *
+     * @param presentedSecret the secret from the webhook request header, or {@code null} if it was missing
+     * @return {@code true} if the bridge is active and the secret matches its webhook secret
+     */
     boolean isWebhookSecret(@Nullable String presentedSecret) {
         return !disposed && api != null && presentedSecret != null && MessageDigest.isEqual(
                 webhookSecret.getBytes(StandardCharsets.UTF_8), presentedSecret.getBytes(StandardCharsets.UTF_8));

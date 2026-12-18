@@ -45,6 +45,11 @@ import org.osgi.service.component.annotations.Reference;
 public class TedeeHandlerFactory extends BaseThingHandlerFactory {
     private final HttpClient client;
 
+    /**
+     * Creates the handler factory.
+     *
+     * @param httpClientFactory the factory providing the shared HTTP client for the Tedee APIs
+     */
     @Activate
     public TedeeHandlerFactory(final @Reference HttpClientFactory httpClientFactory) {
         client = httpClientFactory.getCommonHttpClient();

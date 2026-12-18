@@ -61,16 +61,33 @@ public abstract class TedeeCloudAccessoryHandler<A extends TedeeCloudAccessory> 
      */
     protected abstract int configuredAccessoryId();
 
+    /**
+     * Registers this handler with the bridge so that it receives the accessory state of every refresh.
+     *
+     * @param bridgeHandler the cloud bridge handler
+     * @param id the accessory ID
+     */
     protected abstract void register(TedeeCloudBridgeHandler bridgeHandler, int id);
 
+    /**
+     * Unregisters this handler from the bridge.
+     *
+     * @param bridgeHandler the cloud bridge handler
+     * @param id the accessory ID
+     */
     protected abstract void unregister(TedeeCloudBridgeHandler bridgeHandler, int id);
 
     /**
      * Publishes accessory specific channels and the Thing status. Battery, connected lock and properties are
      * published by {@link #updateAccessoryData}.
+     *
+     * @param accessory the accessory state
      */
     protected abstract void publishAccessoryState(A accessory);
 
+    /**
+     * Validates the accessory ID, registers with the cloud bridge and requests a refresh.
+     */
     @Override
     public void initialize() {
         disposed = false;
@@ -89,6 +106,9 @@ public abstract class TedeeCloudAccessoryHandler<A extends TedeeCloudAccessory> 
         bridgeHandler.refreshDevices();
     }
 
+    /**
+     * Unregisters from the cloud bridge. State that arrives afterwards is ignored.
+     */
     @Override
     public void dispose() {
         disposed = true;
@@ -99,6 +119,12 @@ public abstract class TedeeCloudAccessoryHandler<A extends TedeeCloudAccessory> 
         super.dispose();
     }
 
+    /**
+     * Requests a refresh from the cloud bridge on {@link RefreshType#REFRESH}; all channels are read-only.
+     *
+     * @param channelUID the channel that received the command
+     * @param command the command
+     */
     @Override
     public void handleCommand(ChannelUID channelUID, Command command) {
         if (command instanceof RefreshType) {

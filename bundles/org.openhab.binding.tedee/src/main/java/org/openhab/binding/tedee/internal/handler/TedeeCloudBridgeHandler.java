@@ -152,10 +152,22 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
         return apiOrThrow().getLocks();
     }
 
+    /**
+     * Retrieves the keypads assigned to the cloud account.
+     *
+     * @return the keypads
+     * @throws TedeeApiException if the API request fails
+     */
     public List<TedeeKeypad> getKeypads() throws TedeeApiException {
         return apiOrThrow().getKeypads();
     }
 
+    /**
+     * Retrieves the door sensors assigned to the cloud account.
+     *
+     * @return the door sensors
+     * @throws TedeeApiException if the API request fails
+     */
     public List<TedeeDoorSensor> getDoorSensors() throws TedeeApiException {
         return apiOrThrow().getDoorSensors();
     }
@@ -217,6 +229,13 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
         apiOrThrow().unlockOrPull(id);
     }
 
+    /**
+     * Creates a PIN on the specified Tedee lock.
+     *
+     * @param id the identifier of the lock
+     * @param pin the PIN creation request, already checked against the API rules
+     * @throws TedeeApiException if the API request fails
+     */
     @Override
     public void createPin(int id, JsonObject pin) throws TedeeApiException {
         apiOrThrow().createPin(id, pin);
@@ -308,22 +327,47 @@ public class TedeeCloudBridgeHandler extends BaseBridgeHandler implements TedeeT
         super.dispose();
     }
 
+    /**
+     * Registers a keypad handler to receive the keypad state of every refresh. Ignored after the bridge was disposed.
+     *
+     * @param keypadId the Tedee ID of the keypad
+     * @param handler the handler of the keypad Thing
+     */
     void registerKeypadHandler(int keypadId, TedeeKeypadHandler handler) {
         if (!disposed) {
             registeredKeypads.put(keypadId, handler);
         }
     }
 
+    /**
+     * Unregisters a keypad handler, unless another handler has been registered for the keypad since.
+     *
+     * @param keypadId the Tedee ID of the keypad
+     * @param handler the handler of the keypad Thing
+     */
     void unregisterKeypadHandler(int keypadId, TedeeKeypadHandler handler) {
         registeredKeypads.remove(keypadId, handler);
     }
 
+    /**
+     * Registers a door sensor handler to receive the door sensor state of every refresh. Ignored after the bridge
+     * was disposed.
+     *
+     * @param doorSensorId the Tedee ID of the door sensor
+     * @param handler the handler of the door sensor Thing
+     */
     void registerDoorSensorHandler(int doorSensorId, TedeeDoorSensorHandler handler) {
         if (!disposed) {
             registeredDoorSensors.put(doorSensorId, handler);
         }
     }
 
+    /**
+     * Unregisters a door sensor handler, unless another handler has been registered for the door sensor since.
+     *
+     * @param doorSensorId the Tedee ID of the door sensor
+     * @param handler the handler of the door sensor Thing
+     */
     void unregisterDoorSensorHandler(int doorSensorId, TedeeDoorSensorHandler handler) {
         registeredDoorSensors.remove(doorSensorId, handler);
     }

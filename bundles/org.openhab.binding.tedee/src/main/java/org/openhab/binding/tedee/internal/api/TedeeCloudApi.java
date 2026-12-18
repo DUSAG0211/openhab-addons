@@ -83,6 +83,12 @@ public class TedeeCloudApi implements TedeeClient {
 
     private final String personalAccessKey;
 
+    /**
+     * Creates a client for the Tedee Cloud API.
+     *
+     * @param client the HTTP client used for the requests
+     * @param personalAccessKey the Personal Access Key used to authenticate
+     */
     public TedeeCloudApi(HttpClient client, String personalAccessKey) {
         this.client = client;
         this.personalAccessKey = personalAccessKey;

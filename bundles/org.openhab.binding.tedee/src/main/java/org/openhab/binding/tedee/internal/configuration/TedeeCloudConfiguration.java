@@ -16,7 +16,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 
 /**
  * 
- * Configuration for the Tedee Bridge.
+ * Configuration for the Tedee Cloud bridge.
  *
  * @author Alex Goll - Initial contribution
  */

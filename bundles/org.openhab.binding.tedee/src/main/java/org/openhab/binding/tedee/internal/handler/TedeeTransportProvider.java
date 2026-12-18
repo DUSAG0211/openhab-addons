@@ -28,6 +28,11 @@ import com.google.gson.JsonObject;
 @NonNullByDefault
 public interface TedeeTransportProvider extends TedeeClient {
 
+    /**
+     * Indicates whether the transport can currently forward requests to the Tedee API.
+     *
+     * @return {@code true} if requests can be sent; {@code false} otherwise
+     */
     boolean ready();
 
     @Override

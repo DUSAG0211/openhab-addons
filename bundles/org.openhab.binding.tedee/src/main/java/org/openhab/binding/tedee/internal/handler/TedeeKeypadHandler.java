@@ -30,6 +30,11 @@ import org.openhab.core.types.UnDefType;
 @NonNullByDefault
 public class TedeeKeypadHandler extends TedeeCloudAccessoryHandler<TedeeKeypad> {
 
+    /**
+     * Creates a handler for a Tedee keypad.
+     *
+     * @param thing the keypad Thing
+     */
     public TedeeKeypadHandler(Thing thing) {
         super(thing, "@text/status.keypad.id-required", "@text/status.keypad.not-found");
     }

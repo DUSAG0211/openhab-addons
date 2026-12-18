@@ -66,11 +66,23 @@ public class TedeeWebhookServlet extends HttpServlet {
     private final Logger logger = LoggerFactory.getLogger(TedeeWebhookServlet.class);
     private final ThingRegistry thingRegistry;
 
+    /**
+     * Creates the webhook servlet.
+     *
+     * @param thingRegistry the registry used to find the bridge and lock Things addressed by a webhook
+     */
     @Activate
     public TedeeWebhookServlet(@Reference ThingRegistry thingRegistry) {
         this.thingRegistry = thingRegistry;
     }
 
+    /**
+     * Receives a Tedee Bridge webhook, checks its size and secret, and forwards the event to the addressed lock.
+     *
+     * @param request the webhook request
+     * @param response the response sent to the bridge
+     * @throws IOException if the request cannot be read or the response cannot be written
+     */
     @Override
     @NonNullByDefault({})
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
