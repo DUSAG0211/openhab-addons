@@ -53,12 +53,21 @@ public class TedeeApi implements TedeeClient {
     private final String baseUrl;
     private final String apiToken;
 
+    /**
+     * Creates a client for the local API of a Tedee Bridge.
+     *
+     * @param client the HTTP client used for the requests
+     * @param host the host name or IP address of the bridge
+     * @param port the HTTP port of the bridge
+     * @param apiToken the API token configured in the Tedee app
+     */
     public TedeeApi(HttpClient client, String host, int port, String apiToken) {
         this.client = client;
         baseUrl = "http://" + host + ":" + port + "/v1.0";
         this.apiToken = apiToken;
     }
 
+    @Override
     public TedeeLock getLock(int id) throws TedeeApiException {
         ContentResponse response = executeGet("/lock/" + id);
         if (response.getStatus() != HttpStatus.OK_200) {
@@ -73,6 +82,7 @@ public class TedeeApi implements TedeeClient {
         return lock;
     }
 
+    @Override
     public List<TedeeLock> getLocks() throws TedeeApiException {
         ContentResponse response = execute(newRequest("/lock", HttpMethod.GET));
         if (response.getStatus() != HttpStatus.OK_200) {
@@ -120,26 +130,37 @@ public class TedeeApi implements TedeeClient {
         return locks;
     }
 
+    /**
+     * Reads the bridge information to check that the bridge is reachable and accepts the API token.
+     *
+     * @return the HTTP status of the response
+     * @throws TedeeApiException if the request fails
+     */
     public int bridgeStatus() throws TedeeApiException {
         return execute(newRequest("/bridge", HttpMethod.GET)).getStatus();
     }
 
+    @Override
     public void lock(int id) throws TedeeApiException {
         post("/lock/" + id + "/lock");
     }
 
+    @Override
     public void unlock(int id) throws TedeeApiException {
         post("/lock/" + id + "/unlock");
     }
 
+    @Override
     public void unlockWithoutPull(int id) throws TedeeApiException {
         post("/lock/" + id + "/unlock?mode=3");
     }
 
+    @Override
     public void pull(int id) throws TedeeApiException {
         post("/lock/" + id + "/pull");
     }
 
+    @Override
     public void unlockOrPull(int id) throws TedeeApiException {
         post("/lock/" + id + "/unlock?mode=4");
     }
@@ -161,6 +182,12 @@ public class TedeeApi implements TedeeClient {
         }
     }
 
+    /**
+     * Reads the callbacks registered on the bridge.
+     *
+     * @return the JSON response listing the callbacks
+     * @throws TedeeApiException if the request fails
+     */
     public String getCallbacks() throws TedeeApiException {
         ContentResponse response = execute(newRequest("/callback", HttpMethod.GET));
         if (response.getStatus() != HttpStatus.OK_200) {
@@ -169,6 +196,14 @@ public class TedeeApi implements TedeeClient {
         return response.getContentAsString();
     }
 
+    /**
+     * Registers a callback on the bridge that posts events to the given URL with the webhook secret header.
+     *
+     * @param url the URL the bridge posts events to
+     * @param webhookSecret the secret sent in the {@value TedeeBindingConstants#WEBHOOK_SECRET_HEADER} header
+     * @return the JSON response describing the new callback
+     * @throws TedeeApiException if the request fails
+     */
     public String addCallback(String url, String webhookSecret) throws TedeeApiException {
         JsonObject callback = new JsonObject();
         callback.addProperty("url", url);
@@ -193,6 +228,14 @@ public class TedeeApi implements TedeeClient {
         return response.getContentAsString();
     }
 
+    /**
+     * Replaces the URL and webhook secret of a callback registered on the bridge.
+     *
+     * @param callbackId the identifier of the callback
+     * @param url the URL the bridge posts events to
+     * @param webhookSecret the secret sent in the {@value TedeeBindingConstants#WEBHOOK_SECRET_HEADER} header
+     * @throws TedeeApiException if the request fails
+     */
     public void updateCallback(String callbackId, String url, String webhookSecret) throws TedeeApiException {
         JsonObject callback = new JsonObject();
         callback.addProperty("url", url);
@@ -215,6 +258,12 @@ public class TedeeApi implements TedeeClient {
         }
     }
 
+    /**
+     * Removes a callback from the bridge.
+     *
+     * @param callbackId the identifier of the callback
+     * @throws TedeeApiException if the request fails
+     */
     public void deleteCallback(String callbackId) throws TedeeApiException {
         Request request = newRequest("/callback/" + callbackId, HttpMethod.DELETE);
         ContentResponse response = execute(request);

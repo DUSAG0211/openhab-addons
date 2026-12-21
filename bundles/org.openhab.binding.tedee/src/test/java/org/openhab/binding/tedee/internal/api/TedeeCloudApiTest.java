@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,6 +27,8 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
@@ -121,6 +124,31 @@ class TedeeCloudApiTest {
     }
 
     @Test
+    void getDoorSensorsReportsMalformedDoorSensorDataAsApiException()
+            throws InterruptedException, ExecutionException, TimeoutException {
+        when(client.newRequest(anyString())).thenReturn(request);
+        when(request.send()).thenReturn(response);
+        when(response.getStatus()).thenReturn(200);
+        when(response.getContentAsString())
+                .thenReturn("{\"result\":{\"doorSensors\":[{\"id\":456,\"type\":\"sensor\"}]}}");
+
+        assertThrows(TedeeApiException.class, api::getDoorSensors);
+    }
+
+    @Test
+    void getLocksStopsWhenEveryPageIsFull() throws InterruptedException, ExecutionException, TimeoutException {
+        when(client.newRequest(anyString())).thenReturn(request);
+        when(request.send()).thenReturn(response);
+        when(response.getStatus()).thenReturn(200);
+        String fullPage = IntStream.rangeClosed(1, 100).mapToObj(id -> "{\"id\":" + id + "}")
+                .collect(Collectors.joining(",", "{\"result\":[", "]}"));
+        when(response.getContentAsString()).thenReturn(fullPage);
+
+        assertThrows(TedeeApiException.class, api::getLocks);
+        verify(client, times(100)).newRequest(anyString());
+    }
+
+    @Test
     void createPinUsesCloudPinEndpoint()
             throws TedeeApiException, InterruptedException, ExecutionException, TimeoutException {
         when(client.newRequest(anyString())).thenReturn(request);
@@ -132,5 +160,43 @@ class TedeeCloudApiTest {
         api.createPin(DEVICE_ID, pin);
 
         verify(client).newRequest("https://api.tedee.com/api/v37/my/lock/12345/pin");
+    }
+
+    @Test
+    void getDoorSensorsUsesCloudDoorSensorEndpoint()
+            throws TedeeApiException, InterruptedException, ExecutionException, TimeoutException {
+        when(client.newRequest(anyString())).thenReturn(request);
+        when(request.send()).thenReturn(response);
+        when(response.getStatus()).thenReturn(200);
+        when(response.getContentAsString()).thenReturn("""
+                {
+                  "result": {
+                    "page": 1,
+                    "itemsPerPage": 100,
+                    "doorSensors": [{
+                      "id": 67890,
+                      "name": "Front door sensor",
+                      "serialNumber": "SENSOR123",
+                      "type": 8,
+                      "connectedToLockId": 12345,
+                      "softwareVersions": [{"version": "1.2.3"}],
+                      "deviceState": {"batteryLevel": 91}
+                    }]
+                  }
+                }
+                """);
+
+        var doorSensors = api.getDoorSensors();
+
+        assertEquals(1, doorSensors.size());
+        TedeeDoorSensor doorSensor = doorSensors.get(0);
+        assertEquals(67890, doorSensor.id);
+        assertEquals("Front door sensor", doorSensor.name);
+        assertEquals("SENSOR123", doorSensor.serialNumber);
+        assertEquals(12345, doorSensor.connectedToLockId);
+        assertEquals(91, doorSensor.batteryLevel);
+        assertEquals("1.2.3", doorSensor.softwareVersion);
+        verify(client).newRequest("https://api.tedee.com/api/v37/my/doorsensor?ItemsPerPage=100&Page=1");
+        verify(request).timeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 }

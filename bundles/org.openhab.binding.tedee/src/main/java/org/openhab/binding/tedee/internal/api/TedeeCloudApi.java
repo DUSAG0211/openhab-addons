@@ -42,6 +42,7 @@ import com.google.gson.JsonParser;
  *
  * @author Alex Goll - Initial contribution
  * @author Alexander Goll - Keypad state and PIN creation support
+ * @author Alexander Goll - Door sensor state support
  */
 
 @NonNullByDefault
@@ -49,12 +50,17 @@ public class TedeeCloudApi implements TedeeClient {
 
     private static final String BASE = "https://api.tedee.com/api/v37";
     private static final String LOCKS_PATH = "/my/lock/";
+    private static final String KEYPADS_PATH = "/my/keypad";
+    private static final String DOOR_SENSORS_PATH = "/my/doorsensor";
+    private static final String PIN_PATH = "/pin";
     private static final String LOCK_OPERATION_PATH = "/operation/";
     private static final String LOCK_OPERATION = "lock";
     private static final String UNLOCK_OPERATION = "unlock";
     private static final String PULL_OPERATION = "pull";
-    private static final String ITEMS_PER_PAGE_PATH = BASE + "/my/lock/?ItemsPerPage=";
+    private static final String ITEMS_PER_PAGE_PARAMETER = "?ItemsPerPage=";
     private static final String PAGE_PARAMETER = "&Page=";
+    private static final int ITEMS_PER_PAGE = 100;
+    private static final int MAX_PAGES = 100;
     private static final String MODE_PARAMETER = "?mode=";
     private static final String UNLOCK_WITHOUT_PULL_MODE = "3";
     private static final String UNLOCK_OR_PULL_MODE = "4";
@@ -63,6 +69,14 @@ public class TedeeCloudApi implements TedeeClient {
     private static final String JSON_PATCH_CONTENT_TYPE = "application/json-patch+json";
     private static final String EMPTY_CONTENT_LENGTH = "0";
     private static final int REQUEST_TIMEOUT_SECONDS = 10;
+    private static final String RESULT_FIELD = "result";
+    private static final String DOOR_SENSORS_FIELD = "doorSensors";
+
+    // Fallbacks for fields missing from a cloud response, using the Tedee DeviceType and lock state codes.
+    private static final int LOCK_DEVICE_TYPE = 2;
+    private static final int KEYPAD_DEVICE_TYPE = 3;
+    private static final int DOOR_SENSOR_DEVICE_TYPE = 8;
+    private static final int UNKNOWN_LOCK_STATE = 9;
 
     private final HttpClient client;
 
@@ -70,6 +84,12 @@ public class TedeeCloudApi implements TedeeClient {
 
     private final String personalAccessKey;
 
+    /**
+     * Creates a client for the Tedee Cloud API.
+     *
+     * @param client the HTTP client used for the requests
+     * @param personalAccessKey the Personal Access Key used to authenticate
+     */
     public TedeeCloudApi(HttpClient client, String personalAccessKey) {
         this.client = client;
         this.personalAccessKey = personalAccessKey;
@@ -77,51 +97,17 @@ public class TedeeCloudApi implements TedeeClient {
 
     @Override
     public TedeeLock getLock(int id) throws TedeeApiException {
-        ContentResponse response = execute(client.newRequest(BASE + LOCKS_PATH + id).method(HttpMethod.GET));
-        if (response.getStatus() != HttpStatus.OK_200) {
-            throw error(response);
-        }
-        JsonObject root = parseObject(response.getContentAsString());
-        JsonElement result = root.get("result");
-        if (result == null || !result.isJsonObject()) {
-            throw new TedeeApiException("Invalid Tedee Cloud lock response", HttpStatus.INTERNAL_SERVER_ERROR_500);
+        JsonElement result = getResult(BASE + LOCKS_PATH + id);
+        if (!result.isJsonObject()) {
+            throw invalidResponse("lock");
         }
         return toTedeeLock(result.getAsJsonObject());
     }
 
     @Override
     public List<TedeeLock> getLocks() throws TedeeApiException {
-        List<TedeeLock> locks = new ArrayList<>();
-        int page = 1;
-        final int itemsPerPage = 100;
-        while (true) {
-            String url = ITEMS_PER_PAGE_PATH + itemsPerPage + PAGE_PARAMETER + page;
-            Request request = client.newRequest(url).method(HttpMethod.GET);
-            ContentResponse response = execute(request);
-            if (response.getStatus() != HttpStatus.OK_200) {
-                throw error(response);
-            }
-            JsonObject root = parseObject(response.getContentAsString());
-            JsonElement result = root.get("result");
-            if (result == null || !result.isJsonArray()) {
-                throw new TedeeApiException("Invalid Tedee Cloud lock list response",
-                        HttpStatus.INTERNAL_SERVER_ERROR_500);
-            }
-            JsonArray array = result.getAsJsonArray();
-            if (array.isEmpty()) {
-                break;
-            }
-            for (JsonElement element : array) {
-                if (element.isJsonObject()) {
-                    locks.add(toTedeeLock(element.getAsJsonObject()));
-                }
-            }
-            if (array.size() < itemsPerPage) {
-                break;
-            }
-            page++;
-        }
-        return locks;
+        return getPaged(LOCKS_PATH, result -> result.isJsonArray() ? result.getAsJsonArray() : null, this::toTedeeLock,
+                "lock");
     }
 
     /**
@@ -131,28 +117,92 @@ public class TedeeCloudApi implements TedeeClient {
      * @throws TedeeApiException if the request fails or the response is invalid
      */
     public List<TedeeKeypad> getKeypads() throws TedeeApiException {
-        ContentResponse response = execute(client.newRequest(BASE + "/my/keypad").method(HttpMethod.GET));
-        if (response.getStatus() != HttpStatus.OK_200) {
-            throw error(response);
+        JsonElement result = getResult(BASE + KEYPADS_PATH);
+        if (!result.isJsonArray()) {
+            throw invalidResponse("keypad list");
         }
-        JsonObject root = parseObject(response.getContentAsString());
-        JsonElement result = root.get("result");
-        if (result == null || !result.isJsonArray()) {
-            throw new TedeeApiException("Invalid Tedee Cloud keypad list response",
-                    HttpStatus.INTERNAL_SERVER_ERROR_500);
-        }
-
         List<TedeeKeypad> keypads = new ArrayList<>();
+        parseItems(result.getAsJsonArray(), this::toTedeeKeypad, keypads, "keypad");
+        return keypads;
+    }
+
+    /**
+     * Retrieves door sensor state for the door sensors available to the account.
+     *
+     * @return the available door sensors
+     * @throws TedeeApiException if the request fails or the response is invalid
+     */
+    public List<TedeeDoorSensor> getDoorSensors() throws TedeeApiException {
+        return getPaged(DOOR_SENSORS_PATH, result -> {
+            if (!result.isJsonObject()) {
+                return null;
+            }
+            JsonElement sensors = result.getAsJsonObject().get(DOOR_SENSORS_FIELD);
+            return sensors != null && sensors.isJsonArray() ? sensors.getAsJsonArray() : null;
+        }, this::toTedeeDoorSensor, "door sensor");
+    }
+
+    @FunctionalInterface
+    private interface ItemParser<T> {
+        T parse(JsonObject source) throws TedeeApiException;
+    }
+
+    @FunctionalInterface
+    private interface PageItems {
+        @Nullable
+        JsonArray extract(JsonElement result);
+    }
+
+    /**
+     * Reads every page of a paged list endpoint. The last page is the first one with fewer items than requested.
+     * The number of pages is limited so that a response that ignores the page parameter cannot loop forever.
+     */
+    private <T> List<T> getPaged(String path, PageItems pageItems, ItemParser<T> parser, String itemName)
+            throws TedeeApiException {
+        List<T> items = new ArrayList<>();
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            String url = BASE + path + ITEMS_PER_PAGE_PARAMETER + ITEMS_PER_PAGE + PAGE_PARAMETER + page;
+            JsonArray array = pageItems.extract(getResult(url));
+            if (array == null) {
+                throw invalidResponse(itemName + " list");
+            }
+            parseItems(array, parser, items, itemName);
+            if (array.size() < ITEMS_PER_PAGE) {
+                return items;
+            }
+        }
+        throw new TedeeApiException("Tedee Cloud " + itemName + " list exceeds " + MAX_PAGES + " pages",
+                HttpStatus.INTERNAL_SERVER_ERROR_500);
+    }
+
+    private <T> void parseItems(JsonArray array, ItemParser<T> parser, List<T> target, String itemName)
+            throws TedeeApiException {
         try {
-            for (JsonElement element : result.getAsJsonArray()) {
+            for (JsonElement element : array) {
                 if (element.isJsonObject()) {
-                    keypads.add(toTedeeKeypad(element.getAsJsonObject()));
+                    target.add(parser.parse(element.getAsJsonObject()));
                 }
             }
         } catch (RuntimeException e) {
-            throw new TedeeApiException("Invalid Tedee Cloud keypad data", HttpStatus.INTERNAL_SERVER_ERROR_500, e);
+            throw new TedeeApiException("Invalid Tedee Cloud " + itemName + " data",
+                    HttpStatus.INTERNAL_SERVER_ERROR_500, e);
         }
-        return keypads;
+    }
+
+    private JsonElement getResult(String url) throws TedeeApiException {
+        ContentResponse response = execute(client.newRequest(url).method(HttpMethod.GET));
+        if (response.getStatus() != HttpStatus.OK_200) {
+            throw error(response);
+        }
+        JsonElement result = parseObject(response.getContentAsString()).get(RESULT_FIELD);
+        if (result == null) {
+            throw new TedeeApiException("Invalid Tedee Cloud response", HttpStatus.INTERNAL_SERVER_ERROR_500);
+        }
+        return result;
+    }
+
+    private static TedeeApiException invalidResponse(String what) {
+        return new TedeeApiException("Invalid Tedee Cloud " + what + " response", HttpStatus.INTERNAL_SERVER_ERROR_500);
     }
 
     @Override
@@ -182,7 +232,7 @@ public class TedeeCloudApi implements TedeeClient {
 
     @Override
     public void createPin(int id, JsonObject pin) throws TedeeApiException {
-        Request request = client.newRequest(BASE + "/my/lock/" + id + "/pin").method(HttpMethod.POST);
+        Request request = client.newRequest(BASE + LOCKS_PATH + id + PIN_PATH).method(HttpMethod.POST);
         request.body(new org.eclipse.jetty.client.StringRequestContent(JSON_PATCH_CONTENT_TYPE, pin.toString(),
                 StandardCharsets.UTF_8));
         ContentResponse response = execute(request);
@@ -234,7 +284,7 @@ public class TedeeCloudApi implements TedeeClient {
 
     private TedeeLock toTedeeLock(JsonObject source) throws TedeeApiException {
         JsonObject normalizedLock = new JsonObject();
-        normalizedLock.addProperty("type", intValue(source, "type", 2));
+        normalizedLock.addProperty("type", intValue(source, "type", LOCK_DEVICE_TYPE));
         normalizedLock.addProperty("id", intValue(source, "id", 0));
         normalizedLock.addProperty("name", stringValue(source, "name", ""));
         normalizedLock.addProperty("serialNumber", stringValue(source, "serialNumber", ""));
@@ -247,12 +297,12 @@ public class TedeeCloudApi implements TedeeClient {
         if (deviceStateElement != null && deviceStateElement.isJsonObject()) {
             JsonObject deviceState = deviceStateElement.getAsJsonObject();
 
-            normalizedLock.addProperty("state", intValue(deviceState, "state", 9));
+            normalizedLock.addProperty("state", intValue(deviceState, "state", UNKNOWN_LOCK_STATE));
             addNullableProperty(normalizedLock, "doorState", nullableIntValue(deviceState, "doorState"));
             addNullableProperty(normalizedLock, "batteryLevel", nullableIntValue(deviceState, "batteryLevel"));
             addNullableProperty(normalizedLock, "isCharging", nullableBooleanAsInt(deviceState, "isCharging"));
         } else {
-            normalizedLock.addProperty("state", 9);
+            normalizedLock.addProperty("state", UNKNOWN_LOCK_STATE);
             normalizedLock.add("doorState", JsonNull.INSTANCE);
             normalizedLock.add("batteryLevel", JsonNull.INSTANCE);
             normalizedLock.add("isCharging", JsonNull.INSTANCE);
@@ -270,20 +320,37 @@ public class TedeeCloudApi implements TedeeClient {
     }
 
     private TedeeKeypad toTedeeKeypad(JsonObject source) {
-        TedeeKeypad keypad = new TedeeKeypad();
-        keypad.id = intValue(source, "id", 0);
-        keypad.name = stringValue(source, "name", "");
-        keypad.serialNumber = stringValue(source, "serialNumber", "");
+        TedeeKeypad keypad = readAccessory(source, new TedeeKeypad(), KEYPAD_DEVICE_TYPE);
         keypad.isConnected = booleanValue(source, "isConnected");
-        keypad.connectedToLockId = nullableIntValue(source, "connectedToLockId");
-        if (keypad.connectedToLockId == null) {
-            keypad.connectedToLockId = nullableIntValue(source, "connectedToId");
-        }
-        JsonElement deviceState = source.get("deviceState");
-        if (deviceState != null && deviceState.isJsonObject()) {
-            keypad.batteryLevel = nullableIntValue(deviceState.getAsJsonObject(), "batteryLevel");
-        }
         return keypad;
+    }
+
+    private TedeeDoorSensor toTedeeDoorSensor(JsonObject source) {
+        return readAccessory(source, new TedeeDoorSensor(), DOOR_SENSOR_DEVICE_TYPE);
+    }
+
+    private static <T extends TedeeCloudAccessory> T readAccessory(JsonObject source, T accessory, int defaultType) {
+        accessory.id = intValue(source, "id", 0);
+        accessory.name = stringValue(source, "name", "");
+        accessory.serialNumber = stringValue(source, "serialNumber", "");
+        accessory.type = intValue(source, "type", defaultType);
+        accessory.softwareVersion = softwareVersion(source);
+        accessory.connectedToLockId = connectedLockId(source);
+        accessory.batteryLevel = batteryLevel(source);
+        return accessory;
+    }
+
+    // Accessory responses name the paired lock either connectedToLockId or connectedToId.
+    private static @Nullable Integer connectedLockId(JsonObject source) {
+        Integer lockId = nullableIntValue(source, "connectedToLockId");
+        return lockId != null ? lockId : nullableIntValue(source, "connectedToId");
+    }
+
+    private static @Nullable Integer batteryLevel(JsonObject source) {
+        JsonElement deviceState = source.get("deviceState");
+        return deviceState != null && deviceState.isJsonObject()
+                ? nullableIntValue(deviceState.getAsJsonObject(), "batteryLevel")
+                : null;
     }
 
     private JsonObject deviceSettings(JsonObject source) {

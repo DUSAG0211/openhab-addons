@@ -32,7 +32,6 @@ import org.openhab.binding.tedee.internal.api.TedeeApiException;
 import org.openhab.binding.tedee.internal.api.TedeeLock;
 import org.openhab.binding.tedee.internal.configuration.TedeeBridgeConfiguration;
 import org.openhab.binding.tedee.internal.discovery.TedeeDiscoveryService;
-import org.openhab.core.net.HttpServiceUtil;
 import org.openhab.core.net.NetworkAddressService;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
@@ -41,9 +40,6 @@ import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
 import org.openhab.core.thing.binding.ThingHandlerService;
 import org.openhab.core.types.Command;
-import org.osgi.framework.Bundle;
-import org.osgi.framework.FrameworkUtil;
-import org.osgi.framework.ServiceReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,6 +64,8 @@ public class TedeeBridgeHandler extends BaseBridgeHandler implements TedeeTransp
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final HttpClient client;
+    private final NetworkAddressService networkAddressService;
+    private final int httpPort;
     private final String webhookSecret = generateWebhookSecret();
     private volatile @Nullable TedeeApi api;
     private volatile boolean disposed;
@@ -82,10 +80,14 @@ public class TedeeBridgeHandler extends BaseBridgeHandler implements TedeeTransp
      *
      * @param b the Tedee Bridge Thing
      * @param c the HTTP client used for API communication
+     * @param networkAddressService provides the openHAB address the Tedee Bridge sends webhooks to
+     * @param httpPort the openHAB HTTP port the Tedee Bridge sends webhooks to, or a negative value if unknown
      */
-    public TedeeBridgeHandler(Bridge b, HttpClient c) {
+    public TedeeBridgeHandler(Bridge b, HttpClient c, NetworkAddressService networkAddressService, int httpPort) {
         super(b);
         client = c;
+        this.networkAddressService = networkAddressService;
+        this.httpPort = httpPort;
     }
 
     /**
@@ -122,11 +124,6 @@ public class TedeeBridgeHandler extends BaseBridgeHandler implements TedeeTransp
 
         callbackJob = scheduler.scheduleWithFixedDelay(this::runCallbackCheck, 0, CALLBACK_CHECK_INTERVAL_SECONDS,
                 TimeUnit.SECONDS);
-    }
-
-    private synchronized void runInitialChecks() {
-        runHealthCheck();
-        runCallbackCheck();
     }
 
     private synchronized void runHealthCheck() {
@@ -245,6 +242,13 @@ public class TedeeBridgeHandler extends BaseBridgeHandler implements TedeeTransp
         apiOrThrow().unlockOrPull(id);
     }
 
+    /**
+     * Creates a PIN on the specified Tedee lock.
+     *
+     * @param id the identifier of the lock
+     * @param pin the PIN creation request, already checked against the API rules
+     * @throws TedeeApiException if the API request fails
+     */
     @Override
     public void createPin(int id, JsonObject pin) throws TedeeApiException {
         apiOrThrow().createPin(id, pin);
@@ -335,43 +339,20 @@ public class TedeeBridgeHandler extends BaseBridgeHandler implements TedeeTransp
     }
 
     private @Nullable String callbackUrl() {
-        Bundle bundle = FrameworkUtil.getBundle(TedeeBridgeHandler.class);
-        if (bundle == null) {
-            logger.warn("Cannot determine openHAB callback URL because the OSGi bundle is unavailable");
-            return null;
-        }
-
-        ServiceReference<NetworkAddressService> reference = bundle.getBundleContext()
-                .getServiceReference(NetworkAddressService.class);
-
-        if (reference == null) {
-            logger.warn("Cannot determine openHAB callback URL because NetworkAddressService is unavailable");
-            return null;
-        }
-
-        NetworkAddressService networkAddressService = bundle.getBundleContext().getService(reference);
-        if (networkAddressService == null) {
-            logger.warn("Cannot determine openHAB callback URL because NetworkAddressService is unavailable");
-            return null;
-        }
-
-        @Nullable
+        // Read on every check, so that a changed primary address is applied to the callback.
         String host = networkAddressService.getPrimaryIpv4HostAddress();
-
         if (host == null || host.isBlank() || isLoopback(host)) {
             logger.warn("Cannot register Tedee webhook callback because no usable primary IPv4 address was found");
             return null;
         }
 
-        int port = HttpServiceUtil.getHttpServicePort(bundle.getBundleContext());
-
-        if (port < 0) {
+        if (httpPort < 0) {
             logger.warn(
                     "Cannot register Tedee webhook callback because the openHAB HTTP service port could not be determined");
             return null;
         }
 
-        return "http://" + host + ":" + port + CALLBACK_PATH;
+        return "http://" + host + ":" + httpPort + CALLBACK_PATH;
     }
 
     /**
@@ -390,6 +371,12 @@ public class TedeeBridgeHandler extends BaseBridgeHandler implements TedeeTransp
         return url.endsWith(CALLBACK_PATH);
     }
 
+    /**
+     * Checks a webhook secret presented by a caller in constant time.
+     *
+     * @param presentedSecret the secret from the webhook request header, or {@code null} if it was missing
+     * @return {@code true} if the bridge is active and the secret matches its webhook secret
+     */
     boolean isWebhookSecret(@Nullable String presentedSecret) {
         return !disposed && api != null && presentedSecret != null && MessageDigest.isEqual(
                 webhookSecret.getBytes(StandardCharsets.UTF_8), presentedSecret.getBytes(StandardCharsets.UTF_8));

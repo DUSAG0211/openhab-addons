@@ -21,11 +21,6 @@ import org.eclipse.jdt.annotation.Nullable;
  * @author Alexander Goll - Initial contribution
  */
 @NonNullByDefault
-public class TedeeKeypad {
-    public int id;
-    public String name = "";
-    public String serialNumber = "";
+public class TedeeKeypad extends TedeeCloudAccessory {
     public @Nullable Boolean isConnected;
-    public @Nullable Integer connectedToLockId;
-    public @Nullable Integer batteryLevel;
 }

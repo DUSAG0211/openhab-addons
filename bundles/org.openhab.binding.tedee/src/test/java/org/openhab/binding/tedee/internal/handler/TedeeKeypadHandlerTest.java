@@ -37,13 +37,16 @@ import org.openhab.core.types.UnDefType;
 @NonNullByDefault
 class TedeeKeypadHandlerTest {
 
+    private static final int ACCESSORY_ID = 456;
+
     @Test
     void shouldClearConnectedLockWhenKeypadIsUnlinked() {
         TestableTedeeKeypadHandler handler = new TestableTedeeKeypadHandler();
         TedeeKeypad keypad = new TedeeKeypad();
+        keypad.id = ACCESSORY_ID;
         keypad.isConnected = true;
 
-        handler.updateKeypadData(keypad, null);
+        handler.updateAccessoryData(keypad, null);
 
         assertEquals(OnOffType.ON, handler.connectedState);
         assertEquals(UnDefType.UNDEF, handler.connectedLockState);
@@ -53,8 +56,9 @@ class TedeeKeypadHandlerTest {
     void shouldPublishUndefWhenConnectionAndBatteryAreUnknown() {
         TestableTedeeKeypadHandler handler = new TestableTedeeKeypadHandler();
         TedeeKeypad keypad = new TedeeKeypad();
+        keypad.id = ACCESSORY_ID;
 
-        handler.updateKeypadData(keypad, "Front door");
+        handler.updateAccessoryData(keypad, "Front door");
 
         assertEquals(UnDefType.UNDEF, handler.connectedState);
         assertEquals(UnDefType.UNDEF, handler.batteryState);
@@ -65,10 +69,11 @@ class TedeeKeypadHandlerTest {
     void shouldGoOnlineAndPublishBatteryWhenConnected() {
         TestableTedeeKeypadHandler handler = new TestableTedeeKeypadHandler();
         TedeeKeypad keypad = new TedeeKeypad();
+        keypad.id = ACCESSORY_ID;
         keypad.isConnected = true;
         keypad.batteryLevel = 80;
 
-        handler.updateKeypadData(keypad, "Front door");
+        handler.updateAccessoryData(keypad, "Front door");
 
         assertEquals(new DecimalType(80), handler.batteryState);
         assertEquals(ThingStatus.ONLINE, handler.lastStatus);
@@ -78,9 +83,10 @@ class TedeeKeypadHandlerTest {
     void shouldReportCommunicationErrorWhenDisconnected() {
         TestableTedeeKeypadHandler handler = new TestableTedeeKeypadHandler();
         TedeeKeypad keypad = new TedeeKeypad();
+        keypad.id = ACCESSORY_ID;
         keypad.isConnected = false;
 
-        handler.updateKeypadData(keypad, null);
+        handler.updateAccessoryData(keypad, null);
 
         assertEquals(OnOffType.OFF, handler.connectedState);
         assertEquals(ThingStatusDetail.COMMUNICATION_ERROR, handler.lastDetail);
@@ -90,7 +96,7 @@ class TedeeKeypadHandlerTest {
     void shouldMarkKeypadMissingFromAccountAsGone() {
         TestableTedeeKeypadHandler handler = new TestableTedeeKeypadHandler();
 
-        handler.updateKeypadMissing();
+        handler.updateAccessoryMissing(ACCESSORY_ID);
 
         assertEquals(ThingStatusDetail.GONE, handler.lastDetail);
     }
@@ -104,6 +110,12 @@ class TedeeKeypadHandlerTest {
 
         TestableTedeeKeypadHandler() {
             super(mock(Thing.class));
+            initialize();
+        }
+
+        @Override
+        protected int configuredAccessoryId() {
+            return ACCESSORY_ID;
         }
 
         @Override

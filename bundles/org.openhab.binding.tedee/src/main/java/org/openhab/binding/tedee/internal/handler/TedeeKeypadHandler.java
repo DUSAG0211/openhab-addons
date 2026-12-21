@@ -13,21 +13,13 @@
 package org.openhab.binding.tedee.internal.handler;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.tedee.internal.TedeeBindingConstants;
 import org.openhab.binding.tedee.internal.api.TedeeKeypad;
 import org.openhab.binding.tedee.internal.configuration.TedeeKeypadConfiguration;
-import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
-import org.openhab.core.library.types.StringType;
-import org.openhab.core.thing.Bridge;
-import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
-import org.openhab.core.thing.binding.BaseThingHandler;
-import org.openhab.core.types.Command;
-import org.openhab.core.types.RefreshType;
 import org.openhab.core.types.UnDefType;
 
 /**
@@ -36,65 +28,27 @@ import org.openhab.core.types.UnDefType;
  * @author Alexander Goll - Initial contribution
  */
 @NonNullByDefault
-public class TedeeKeypadHandler extends BaseThingHandler {
-    private volatile int keypadId;
-    private volatile boolean disposed;
+public class TedeeKeypadHandler extends TedeeCloudAccessoryHandler<TedeeKeypad> {
 
+    /**
+     * Creates a handler for a Tedee keypad.
+     *
+     * @param thing the keypad Thing
+     */
     public TedeeKeypadHandler(Thing thing) {
-        super(thing);
+        super(thing, "@text/status.keypad.id-required", "@text/status.keypad.not-found");
     }
 
     @Override
-    public void initialize() {
-        disposed = false;
-        keypadId = getConfigAs(TedeeKeypadConfiguration.class).keypadId;
-        if (keypadId <= 0) {
-            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Keypad ID is required");
-            return;
-        }
-        TedeeCloudBridgeHandler bridgeHandler = getBridgeHandler();
-        if (bridgeHandler == null) {
-            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
-            return;
-        }
-        bridgeHandler.registerKeypadHandler(keypadId, this);
-        updateStatus(ThingStatus.UNKNOWN);
-        bridgeHandler.refreshDevices();
+    protected int configuredAccessoryId() {
+        return getConfigAs(TedeeKeypadConfiguration.class).keypadId;
     }
 
     @Override
-    public void dispose() {
-        disposed = true;
-        TedeeCloudBridgeHandler bridgeHandler = getBridgeHandler();
-        if (bridgeHandler != null) {
-            bridgeHandler.unregisterKeypadHandler(keypadId, this);
-        }
-        super.dispose();
-    }
-
-    @Override
-    public void handleCommand(ChannelUID channelUID, Command command) {
-        if (command instanceof RefreshType) {
-            TedeeCloudBridgeHandler bridgeHandler = getBridgeHandler();
-            if (bridgeHandler != null) {
-                bridgeHandler.refreshDevices();
-            }
-        }
-    }
-
-    void updateKeypadData(TedeeKeypad keypad, @Nullable String connectedLockName) {
-        if (disposed) {
-            return;
-        }
+    protected void publishAccessoryState(TedeeKeypad keypad) {
         Boolean connected = keypad.isConnected;
         updateState(TedeeBindingConstants.C_KEYPAD_CONNECTED,
                 connected == null ? UnDefType.UNDEF : OnOffType.from(connected.booleanValue()));
-        // The cloud reports no battery level once the last reading is older than 30 days.
-        Integer batteryLevel = keypad.batteryLevel;
-        updateState(TedeeBindingConstants.C_BATTERY,
-                batteryLevel == null ? UnDefType.UNDEF : new DecimalType(batteryLevel.intValue()));
-        updateState(TedeeBindingConstants.C_CONNECTED_LOCK,
-                connectedLockName == null ? UnDefType.UNDEF : new StringType(connectedLockName));
         if (connected == null) {
             updateStatus(ThingStatus.UNKNOWN);
         } else if (connected) {
@@ -102,24 +56,5 @@ public class TedeeKeypadHandler extends BaseThingHandler {
         } else {
             updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/status.keypad.disconnected");
         }
-    }
-
-    /**
-     * Marks the keypad as gone after a complete keypad list from the cloud did not contain it.
-     */
-    void updateKeypadMissing() {
-        if (disposed) {
-            return;
-        }
-        updateStatus(ThingStatusDetail.GONE, "@text/status.keypad.not-found");
-    }
-
-    int getKeypadId() {
-        return keypadId;
-    }
-
-    private @Nullable TedeeCloudBridgeHandler getBridgeHandler() {
-        Bridge bridge = getBridge();
-        return bridge != null && bridge.getHandler() instanceof TedeeCloudBridgeHandler handler ? handler : null;
     }
 }

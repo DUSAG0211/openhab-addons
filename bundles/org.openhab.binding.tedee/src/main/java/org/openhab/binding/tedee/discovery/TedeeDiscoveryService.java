@@ -138,7 +138,7 @@ public class TedeeDiscoveryService extends AbstractThingHandlerDiscoveryService<
         ThingUID thingUID = new ThingUID(TedeeBindingConstants.LOCK, currentBridgeUID, "lock" + lock.id);
 
         Map<String, Object> properties = new HashMap<>();
-        properties.put("deviceId", lock.id);
+        properties.put(TedeeBindingConstants.CONFIG_DEVICE_ID, lock.id);
         properties.put("pollInterval", 300);
 
         String label = lock.name;
@@ -147,7 +147,8 @@ public class TedeeDiscoveryService extends AbstractThingHandlerDiscoveryService<
         }
 
         DiscoveryResult result = DiscoveryResultBuilder.create(thingUID).withBridge(currentBridgeUID)
-                .withProperties(properties).withLabel(label).withRepresentationProperty("deviceId").build();
+                .withProperties(properties).withLabel(label)
+                .withRepresentationProperty(TedeeBindingConstants.CONFIG_DEVICE_ID).build();
 
         thingDiscovered(result);
 

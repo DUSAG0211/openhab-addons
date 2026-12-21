@@ -40,6 +40,9 @@ public class TedeeLock {
     public String serialNumber = "";
     public String version = "";
 
+    /**
+     * Device settings reported for a Tedee lock. A {@code null} value means the setting was not reported.
+     */
     public static class DeviceSettings {
         public @Nullable Integer autoLockEnabled;
         public @Nullable Integer autoLockDelay;

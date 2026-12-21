@@ -95,6 +95,7 @@
 			<property name="firmwareVersion"/>
 			<property name="thingTypeVersion">1</property>
 		</properties>
+		<representation-property>deviceId</representation-property>
 
 		<config-description>
 			<parameter name="deviceId" type="integer" min="1" required="true">
@@ -120,10 +121,42 @@
 			<channel id="keypad-connected" typeId="keypad-connected"/>
 			<channel id="connected-lock" typeId="connected-lock"/>
 		</channels>
+		<properties>
+			<property name="name"/>
+			<property name="serialNumber"/>
+			<property name="deviceType"/>
+			<property name="firmwareVersion"/>
+		</properties>
+		<representation-property>keypadId</representation-property>
 		<config-description>
 			<parameter name="keypadId" type="integer" min="1" required="true">
 				<label>Keypad ID</label>
 				<description>Numeric Tedee keypad ID.</description>
+			</parameter>
+		</config-description>
+	</thing-type>
+
+	<thing-type id="door-sensor">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="cloud-bridge"/>
+		</supported-bridge-type-refs>
+		<label>Tedee Door Sensor</label>
+		<description>State of a Tedee door sensor reported by the Tedee Cloud API.</description>
+		<channels>
+			<channel id="battery" typeId="system.battery-level"/>
+			<channel id="connected-lock" typeId="connected-lock"/>
+		</channels>
+		<properties>
+			<property name="name"/>
+			<property name="serialNumber"/>
+			<property name="deviceType"/>
+			<property name="firmwareVersion"/>
+		</properties>
+		<representation-property>doorSensorId</representation-property>
+		<config-description>
+			<parameter name="doorSensorId" type="integer" min="1" required="true">
+				<label>Door Sensor ID</label>
+				<description>Numeric Tedee door sensor ID.</description>
 			</parameter>
 		</config-description>
 	</thing-type>
