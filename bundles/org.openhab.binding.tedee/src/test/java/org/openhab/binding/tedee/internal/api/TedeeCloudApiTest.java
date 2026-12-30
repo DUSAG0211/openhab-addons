@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
@@ -169,6 +171,53 @@ class TedeeCloudApiTest {
         when(response.getStatus()).thenReturn(404);
         TedeeApiException failure = assertThrows(TedeeApiException.class, () -> api.deletePin(DEVICE_ID, 7));
         assertEquals(404, failure.getStatus());
+    }
+
+    @Test
+    void getDoorSensorsReadsEveryPage()
+            throws TedeeApiException, InterruptedException, ExecutionException, TimeoutException {
+        String fullPage = IntStream.rangeClosed(1, 100).mapToObj(id -> "{\"id\":" + id + "}")
+                .collect(Collectors.joining(",", "{\"result\":{\"doorSensors\":[", "]}}"));
+        when(client.newRequest(anyString())).thenReturn(request);
+        when(request.send()).thenReturn(response);
+        when(response.getStatus()).thenReturn(200);
+        // connectedToId is the bridge of a door sensor.
+        when(response.getContentAsString()).thenReturn(fullPage).thenReturn("""
+                {"result": {"doorSensors": [
+                  {"id": 456, "name": "Front door", "serialNumber": "S1", "connectedToLockId": 123, "connectedToId": 9,
+                   "softwareVersions": [{"version": "1.2.3"}], "deviceState": {"batteryLevel": 91}},
+                  {"id": 457, "connectedToId": 9}
+                ]}}
+                """);
+
+        List<TedeeDoorSensor> doorSensors = api.getDoorSensors();
+
+        assertEquals(102, doorSensors.size());
+        TedeeDoorSensor sensor = doorSensors.get(100);
+        assertEquals("Front door", sensor.name);
+        assertEquals("S1", sensor.serialNumber);
+        assertEquals("1.2.3", sensor.firmwareVersion);
+        assertEquals(123, sensor.connectedToLockId);
+        assertEquals(91, sensor.batteryLevel);
+        assertNull(doorSensors.get(101).connectedToLockId);
+        verify(client).newRequest("https://api.tedee.com/api/v37/my/doorsensor?ItemsPerPage=100&Page=2");
+    }
+
+    @Test
+    void getDoorSensorsRejectsInvalidListAndEndlessPages()
+            throws InterruptedException, ExecutionException, TimeoutException {
+        when(client.newRequest(anyString())).thenReturn(request);
+        when(request.send()).thenReturn(response);
+        when(response.getStatus()).thenReturn(200);
+
+        for (String result : List.of("null", "[]", "{}", "{\"doorSensors\":null}",
+                "{\"doorSensors\":[{\"id\":456},{\"name\":\"Sensor\"}]}", "{\"doorSensors\":[{\"id\":456},null]}",
+                IntStream.rangeClosed(1, 100).mapToObj(id -> "{\"id\":" + id + "}")
+                        .collect(Collectors.joining(",", "{\"doorSensors\":[", "]}")))) {
+            when(response.getContentAsString()).thenReturn("{\"result\":" + result + "}");
+
+            assertThrows(TedeeApiException.class, api::getDoorSensors, result);
+        }
     }
 
     @Test

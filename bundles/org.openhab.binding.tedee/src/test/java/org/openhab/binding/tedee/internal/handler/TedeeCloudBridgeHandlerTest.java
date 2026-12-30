@@ -66,6 +66,7 @@ import org.openhab.core.thing.ThingStatus;
 class TedeeCloudBridgeHandlerTest {
 
     private static final String LOCKS_URL = "https://api.tedee.com/api/v37/my/lock/?ItemsPerPage=100&Page=1";
+    private static final String DOOR_SENSORS_URL = "https://api.tedee.com/api/v37/my/doorsensor?ItemsPerPage=100&Page=1";
     private static final String KEYPADS_URL = "https://api.tedee.com/api/v37/my/keypad";
 
     @Test
@@ -101,7 +102,7 @@ class TedeeCloudBridgeHandlerTest {
         when(request.send()).thenReturn(locksResponse, keypadsResponse);
 
         TestableTedeeCloudBridgeHandler handler = handler(client);
-        handler.registerKeypadHandler(456, mock(TedeeKeypadHandler.class));
+        handler.registerAccessoryHandler(456, mock(TedeeKeypadHandler.class));
         try {
             handler.initialize();
 
@@ -155,7 +156,7 @@ class TedeeCloudBridgeHandlerTest {
         });
 
         TestableTedeeCloudBridgeHandler handler = handler(client);
-        handler.registerKeypadHandler(456, mock(TedeeKeypadHandler.class));
+        handler.registerAccessoryHandler(456, mock(TedeeKeypadHandler.class));
         try {
             handler.initialize();
             assertTrue(oldKeypadRequestStarted.await(5, TimeUnit.SECONDS));
@@ -163,13 +164,13 @@ class TedeeCloudBridgeHandlerTest {
             handler.dispose();
             handler.initialize();
             TedeeKeypadHandler replacementHandler = mock(TedeeKeypadHandler.class);
-            handler.registerKeypadHandler(456, replacementHandler);
+            handler.registerAccessoryHandler(456, replacementHandler);
 
             // Refreshes are serialized, so the new session's refresh starts once the old one has finished.
             releaseOldKeypadRequest.countDown();
             assertTrue(oldKeypadRequestFinished.await(5, TimeUnit.SECONDS));
             assertTrue(newLockRequestStarted.await(5, TimeUnit.SECONDS));
-            verify(replacementHandler, never()).updateKeypadData(any(), any());
+            verify(replacementHandler, never()).updateAccessoryData(any(), any());
 
             releaseNewLockRequest.countDown();
         } finally {
@@ -186,14 +187,50 @@ class TedeeCloudBridgeHandlerTest {
         TedeeKeypadHandler missingKeypad = mock(TedeeKeypadHandler.class);
 
         TestableTedeeCloudBridgeHandler handler = handler(client);
-        handler.registerKeypadHandler(456, presentKeypad);
-        handler.registerKeypadHandler(789, missingKeypad);
+        handler.registerAccessoryHandler(456, presentKeypad);
+        handler.registerAccessoryHandler(789, missingKeypad);
         try {
             handler.initialize();
 
-            verify(presentKeypad, timeout(5000)).updateKeypadData(any(), any());
-            verify(missingKeypad, timeout(5000)).updateKeypadMissing(789);
-            verify(presentKeypad, never()).updateKeypadMissing(anyInt());
+            verify(presentKeypad, timeout(5000)).updateAccessoryData(any(), any());
+            verify(missingKeypad, timeout(5000)).updateAccessoryMissing(789);
+            verify(presentKeypad, never()).updateAccessoryMissing(anyInt());
+        } finally {
+            handler.dispose();
+        }
+    }
+
+    @Test
+    void shouldRefreshDoorSensorsEvenIfKeypadRequestFails() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        Request locksRequest = mock(Request.class, RETURNS_SELF);
+        Request keypadsRequest = mock(Request.class, RETURNS_SELF);
+        Request doorSensorsRequest = mock(Request.class, RETURNS_SELF);
+        ContentResponse locksResponse = response(HttpStatus.OK_200,
+                "{\"result\":[{\"id\":123,\"name\":\"Front door\"}]}");
+        ContentResponse keypadsResponse = response(HttpStatus.FORBIDDEN_403, "");
+        ContentResponse doorSensorsResponse = response(HttpStatus.OK_200,
+                "{\"result\":{\"doorSensors\":[{\"id\":456,\"connectedToLockId\":123}]}}");
+        when(client.newRequest(LOCKS_URL)).thenReturn(locksRequest);
+        when(client.newRequest(KEYPADS_URL)).thenReturn(keypadsRequest);
+        when(client.newRequest(DOOR_SENSORS_URL)).thenReturn(doorSensorsRequest);
+        when(locksRequest.send()).thenReturn(locksResponse);
+        when(keypadsRequest.send()).thenReturn(keypadsResponse);
+        when(doorSensorsRequest.send()).thenReturn(doorSensorsResponse);
+        TedeeDoorSensorHandler presentSensor = mock(TedeeDoorSensorHandler.class);
+        TedeeDoorSensorHandler missingSensor = mock(TedeeDoorSensorHandler.class);
+
+        TestableTedeeCloudBridgeHandler handler = handler(client);
+        handler.registerAccessoryHandler(456, mock(TedeeKeypadHandler.class));
+        handler.registerAccessoryHandler(456, presentSensor);
+        handler.registerAccessoryHandler(789, missingSensor);
+        try {
+            handler.initialize();
+
+            verify(presentSensor, timeout(5000)).updateAccessoryData(any(), eq("Front door"));
+            verify(missingSensor, timeout(5000)).updateAccessoryMissing(789);
+            verify(presentSensor, never()).updateAccessoryMissing(anyInt());
+            assertTrue(handler.lastStatus == ThingStatus.ONLINE);
         } finally {
             handler.dispose();
         }
@@ -223,23 +260,23 @@ class TedeeCloudBridgeHandlerTest {
         TestableTedeeCloudBridgeHandler handler = handler(client);
         TedeeKeypadHandler keypad = mock(TedeeKeypadHandler.class);
         TedeeKeypadHandler missingKeypad = mock(TedeeKeypadHandler.class);
-        handler.registerKeypadHandler(456, keypad);
-        handler.registerKeypadHandler(789, missingKeypad);
+        handler.registerAccessoryHandler(456, keypad);
+        handler.registerAccessoryHandler(789, missingKeypad);
         try {
             handler.initialize();
             assertTrue(keypadRequestStarted.await(5, TimeUnit.SECONDS));
 
             // Both Things are reconfigured to other keypads while the response for the old ones is pending.
-            handler.unregisterKeypadHandler(456, keypad);
-            handler.registerKeypadHandler(111, keypad);
-            handler.unregisterKeypadHandler(789, missingKeypad);
-            handler.registerKeypadHandler(222, missingKeypad);
+            handler.unregisterAccessoryHandler(456, keypad);
+            handler.registerAccessoryHandler(111, keypad);
+            handler.unregisterAccessoryHandler(789, missingKeypad);
+            handler.registerAccessoryHandler(222, missingKeypad);
             releaseKeypadRequest.countDown();
 
-            verify(keypad, after(1000).never()).updateKeypadData(any(), any());
-            verify(keypad, never()).updateKeypadMissing(anyInt());
-            verify(missingKeypad, never()).updateKeypadMissing(anyInt());
-            verify(missingKeypad, never()).updateKeypadData(any(), any());
+            verify(keypad, after(1000).never()).updateAccessoryData(any(), any());
+            verify(keypad, never()).updateAccessoryMissing(anyInt());
+            verify(missingKeypad, never()).updateAccessoryMissing(anyInt());
+            verify(missingKeypad, never()).updateAccessoryData(any(), any());
         } finally {
             releaseKeypadRequest.countDown();
             handler.dispose();
@@ -252,10 +289,10 @@ class TedeeCloudBridgeHandlerTest {
         TedeeKeypadHandler keypad = mock(TedeeKeypadHandler.class);
 
         TestableTedeeCloudBridgeHandler handler = handler(client);
-        handler.registerKeypadHandler(456, keypad);
+        handler.registerAccessoryHandler(456, keypad);
         try {
             handler.initialize();
-            verify(keypad, timeout(5000)).updateKeypadData(any(), any());
+            verify(keypad, timeout(5000)).updateAccessoryData(any(), any());
 
             handler.refreshDevices();
             handler.refreshDevices();
@@ -263,8 +300,8 @@ class TedeeCloudBridgeHandlerTest {
 
             // One update from the initial check and one from the merged refresh; the bounded wait lets any
             // additional refresh run so that it would be counted.
-            verify(keypad, timeout(5000).times(2)).updateKeypadData(any(), any());
-            verify(keypad, after(2000).times(2)).updateKeypadData(any(), any());
+            verify(keypad, timeout(5000).times(2)).updateAccessoryData(any(), any());
+            verify(keypad, after(2000).times(2)).updateAccessoryData(any(), any());
         } finally {
             handler.dispose();
         }
@@ -277,14 +314,14 @@ class TedeeCloudBridgeHandlerTest {
         TedeeKeypadHandler keypad = mock(TedeeKeypadHandler.class);
 
         TestableTedeeCloudBridgeHandler handler = handler(client);
-        handler.registerKeypadHandler(456, keypad);
+        handler.registerAccessoryHandler(456, keypad);
         try {
             handler.initialize();
-            verify(keypad, timeout(5000)).updateKeypadData(any(), eq("Front door"));
+            verify(keypad, timeout(5000)).updateAccessoryData(any(), eq("Front door"));
 
             handler.refreshDevices();
 
-            verify(keypad, timeout(5000).times(2)).updateKeypadData(any(), eq("Front door"));
+            verify(keypad, timeout(5000).times(2)).updateAccessoryData(any(), eq("Front door"));
             verify(client, times(2)).newRequest(KEYPADS_URL);
             verify(client, times(1)).newRequest(LOCKS_URL);
         } finally {
@@ -301,7 +338,7 @@ class TedeeCloudBridgeHandlerTest {
         when(request.send()).thenReturn(tooManyRequests);
 
         TestableTedeeCloudBridgeHandler handler = handler(client);
-        handler.registerKeypadHandler(456, mock(TedeeKeypadHandler.class));
+        handler.registerAccessoryHandler(456, mock(TedeeKeypadHandler.class));
         try {
             handler.initialize();
             verify(client, timeout(5000)).newRequest(LOCKS_URL);
@@ -320,7 +357,7 @@ class TedeeCloudBridgeHandlerTest {
     void shouldKeepPollingInitializedKeypadsAfterBridgeReinitialization() throws Exception {
         HttpClient client = clientReturning("{\"result\":[{\"id\":456,\"isConnected\":true}]}");
         TedeeKeypadHandler keypad = mock(TedeeKeypadHandler.class);
-        when(keypad.getKeypadId()).thenReturn(456);
+        when(keypad.getAccessoryId()).thenReturn(456);
         Thing keypadThing = mock(Thing.class);
         when(keypadThing.getHandler()).thenReturn(keypad);
         Bridge bridge = mock(Bridge.class);
@@ -329,13 +366,13 @@ class TedeeCloudBridgeHandlerTest {
         TestableTedeeCloudBridgeHandler handler = new TestableTedeeCloudBridgeHandler(bridge, client);
         try {
             handler.initialize();
-            verify(keypad, timeout(5000)).updateKeypadData(any(), any());
+            verify(keypad, timeout(5000)).updateAccessoryData(any(), any());
 
             // A configuration change disposes and initializes the bridge handler, but not its children.
             handler.dispose();
             handler.initialize();
 
-            verify(keypad, timeout(5000).times(2)).updateKeypadData(any(), any());
+            verify(keypad, timeout(5000).times(2)).updateAccessoryData(any(), any());
         } finally {
             handler.dispose();
         }
@@ -366,7 +403,7 @@ class TedeeCloudBridgeHandlerTest {
         TedeeKeypadHandler keypad = mock(TedeeKeypadHandler.class);
 
         TestableTedeeCloudBridgeHandler handler = handler(client);
-        handler.registerKeypadHandler(456, keypad);
+        handler.registerAccessoryHandler(456, keypad);
         try {
             handler.initialize();
             assertTrue(firstKeypadRequestStarted.await(5, TimeUnit.SECONDS));
@@ -379,7 +416,7 @@ class TedeeCloudBridgeHandlerTest {
 
             releaseFirstKeypadRequest.countDown();
 
-            verify(keypad, timeout(5000).times(2)).updateKeypadData(any(), any());
+            verify(keypad, timeout(5000).times(2)).updateAccessoryData(any(), any());
             verify(client, after(1000).times(2)).newRequest(KEYPADS_URL);
             verify(client, times(1)).newRequest(LOCKS_URL);
         } finally {
@@ -396,15 +433,15 @@ class TedeeCloudBridgeHandlerTest {
                 clientReturningLocks(response(HttpStatus.INTERNAL_SERVER_ERROR_500, ""),
                         response(HttpStatus.OK_200, "{\"result\":[{\"id\":123,\"name\":\"Front door\"}]}")),
                 scheduler);
-        handler.registerKeypadHandler(456, keypad);
+        handler.registerAccessoryHandler(456, keypad);
 
         handler.initialize();
         assertEquals(120, scheduler.runNextAndGetDelay());
-        verify(keypad, never()).updateKeypadData(any(), any());
+        verify(keypad, never()).updateAccessoryData(any(), any());
 
         assertEquals(300, scheduler.runNextAndGetDelay());
         assertEquals(ThingStatus.ONLINE, handler.lastStatus);
-        verify(keypad).updateKeypadData(any(), any());
+        verify(keypad).updateAccessoryData(any(), any());
     }
 
     @Test

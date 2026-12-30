@@ -85,6 +85,15 @@ the keypad itself.
 |------------|---------|---------:|--------:|-----------------------------|
 | `keypadId` | integer | Yes      | —       | Numeric Tedee keypad ID     |
 
+### Tedee Door Sensor
+
+The Cloud API reports the battery level of a door sensor and the lock it is paired with.
+Whether the door is open is reported by the paired lock on its `door-state` channel, which is also available through the local bridge.
+
+| Parameter      | Type    | Required | Default | Description                  |
+|----------------|---------|---------:|--------:|------------------------------|
+| `doorSensorId` | integer | Yes      | —       | Numeric Tedee door sensor ID |
+
 ## Channels
 
 The Lock Thing exposes the following channels.
@@ -132,6 +141,24 @@ Thing keypad frontdoor-keypad "Front Door Keypad" [
 ```
 
 The keypad is paired with a lock in Tedee app or webportal; it can not be configured further in Openhab.
+
+### Door Sensor State
+
+| Channel ID       | Item Type | Description                          |
+|------------------|-----------|--------------------------------------|
+| `battery`        | Number    | Door sensor battery level in percent |
+| `connected-lock` | String    | Name of the paired Tedee lock        |
+
+Tedee reports no battery level if the last reading is older than 30 days; `battery` is then `UNDEF`.
+The Door Sensor Thing has the properties `name`, `serialNumber` and `firmwareVersion`.
+
+A door sensor is configured below the Cloud Bridge using its numeric Tedee ID:
+
+```java
+Thing door-sensor frontdoor-sensor "Front Door Sensor" [
+    doorSensorId=765432
+]
+```
 
 ### PIN Management
 
@@ -456,7 +483,7 @@ openhab:send Tedee_Action REFRESH
 A refresh triggers a complete lock refresh rather than updating only the requested channel.
 The API response contains multiple values, so all lock channels and properties are updated together.
 
-Refreshing a keypad channel updates all keypads of the Tedee Cloud Bridge with a single request.
+Refreshing a keypad or door sensor channel updates all keypads and door sensors of the Tedee Cloud Bridge, with one request for each of the two types.
 The name of the connected lock comes from the last successful poll of the bridge, because Tedee limits how often the lock list may be requested.
 
 The default lock polling interval is currently 300 seconds.
@@ -575,7 +602,7 @@ Cloud lock status is retrieved by polling. No local webhook or callback registra
 
 ### Cloud Discovery
 
-The Cloud Bridge provides automatic lock discovery from the Tedee account.
+The Cloud Bridge discovers the locks, keypads and door sensors of the Tedee account.
 Discovered locks use their Tedee `deviceId` as the representation property and are created below the Cloud Bridge.
 
 ## Local and Cloud in Parallel
@@ -659,6 +686,10 @@ Bridge tedee:cloud-bridge:account "Tedee Cloud" [
     Thing keypad frontdoor-keypad "Front Door Keypad" [
         keypadId=987654
     ]
+
+    Thing door-sensor frontdoor-sensor "Front Door Sensor" [
+        doorSensorId=765432
+    ]
 }
 ```
 
@@ -685,6 +716,7 @@ String TedeeCloudFrontDoorState "Front Door State (Cloud) [%s]" {channel="tedee:
 Number TedeeFrontDoorKeypadBattery "Front Door Keypad Battery [%d %%]" {channel="tedee:keypad:account:frontdoor-keypad:battery"}
 Switch TedeeFrontDoorKeypadConnected "Front Door Keypad Connected" {channel="tedee:keypad:account:frontdoor-keypad:keypad-connected"}
 String TedeeFrontDoorKeypadLock "Front Door Keypad Lock [%s]" {channel="tedee:keypad:account:frontdoor-keypad:connected-lock"}
+Number TedeeFrontDoorSensorBattery "Front Door Sensor Battery [%d %%]" {channel="tedee:door-sensor:account:frontdoor-sensor:battery"}
 ```
 
 The `lock` channel accepts `ON` and `OFF` commands. Use the `action` channel to send the string commands `LOCK`, `UNLOCK`, `UNLOCK_NO_PULL`, `UNLOCK_OR_PULL`, or `PULL`.

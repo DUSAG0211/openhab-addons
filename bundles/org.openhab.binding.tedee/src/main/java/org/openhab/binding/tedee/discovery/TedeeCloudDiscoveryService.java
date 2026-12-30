@@ -24,12 +24,15 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.tedee.internal.TedeeBindingConstants;
 import org.openhab.binding.tedee.internal.api.TedeeApiException;
+import org.openhab.binding.tedee.internal.api.TedeeCloudAccessory;
+import org.openhab.binding.tedee.internal.api.TedeeDoorSensor;
 import org.openhab.binding.tedee.internal.api.TedeeKeypad;
 import org.openhab.binding.tedee.internal.api.TedeeLock;
 import org.openhab.binding.tedee.internal.handler.TedeeCloudBridgeHandler;
 import org.openhab.core.config.discovery.AbstractThingHandlerDiscoveryService;
 import org.openhab.core.config.discovery.DiscoveryResult;
 import org.openhab.core.config.discovery.DiscoveryResultBuilder;
+import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.ThingUID;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ServiceScope;
@@ -42,6 +45,7 @@ import org.slf4j.LoggerFactory;
  *
  * @author Alex Goll - Initial contribution
  * @author Alexander Goll - Keypad discovery support
+ * @author Alexander Goll - Door sensor discovery support
  */
 @NonNullByDefault
 @Component(scope = ServiceScope.PROTOTYPE, service = TedeeCloudDiscoveryService.class)
@@ -59,7 +63,8 @@ public class TedeeCloudDiscoveryService extends AbstractThingHandlerDiscoverySer
      * Creates a discovery service for locks accessible through a Tedee Cloud bridge.
      */
     public TedeeCloudDiscoveryService() {
-        super(TedeeCloudBridgeHandler.class, Set.of(TedeeBindingConstants.LOCK, TedeeBindingConstants.KEYPAD),
+        super(TedeeCloudBridgeHandler.class,
+                Set.of(TedeeBindingConstants.LOCK, TedeeBindingConstants.KEYPAD, TedeeBindingConstants.DOOR_SENSOR),
                 SCAN_TIMEOUT_SECONDS, true);
     }
 
@@ -151,26 +156,38 @@ public class TedeeCloudDiscoveryService extends AbstractThingHandlerDiscoverySer
 
             try {
                 for (TedeeKeypad keypad : thingHandler.getKeypads()) {
-                    ThingUID thingUID = new ThingUID(TedeeBindingConstants.KEYPAD, currentBridgeUID,
-                            "keypad" + keypad.id);
-                    Map<String, Object> properties = new HashMap<>();
-                    properties.put("keypadId", keypad.id);
-                    String label = keypad.name.isBlank()
-                            ? "@text/discovery.keypad.label [ \"%s\" ]".formatted(keypad.id)
-                            : keypad.name;
-                    DiscoveryResult result = DiscoveryResultBuilder.create(thingUID).withBridge(currentBridgeUID)
-                            .withProperties(properties).withLabel(label).withRepresentationProperty("keypadId").build();
-                    thingDiscovered(result);
-                    logger.debug("Discovered Tedee Cloud keypad {} '{}' as {}", keypad.id, label, thingUID);
+                    accessoryDiscovered(currentBridgeUID, TedeeBindingConstants.KEYPAD,
+                            TedeeBindingConstants.CONFIG_KEYPAD_ID, keypad);
                 }
             } catch (TedeeApiException e) {
                 logger.debug("Tedee Cloud keypad discovery failed: {}", e.getMessage());
+            }
+
+            try {
+                for (TedeeDoorSensor doorSensor : thingHandler.getDoorSensors()) {
+                    accessoryDiscovered(currentBridgeUID, TedeeBindingConstants.DOOR_SENSOR,
+                            TedeeBindingConstants.CONFIG_DOOR_SENSOR_ID, doorSensor);
+                }
+            } catch (TedeeApiException e) {
+                logger.debug("Tedee Cloud door sensor discovery failed: {}", e.getMessage());
             }
         } catch (TedeeApiException e) {
             logger.warn("Tedee Cloud discovery failed: {}", e.getMessage());
         } catch (RuntimeException e) {
             logger.warn("Unexpected error during Tedee Cloud discovery", e);
         }
+    }
+
+    private void accessoryDiscovered(ThingUID bridgeUID, ThingTypeUID thingTypeUID, String idParameter,
+            TedeeCloudAccessory accessory) {
+        ThingUID thingUID = new ThingUID(thingTypeUID, bridgeUID, thingTypeUID.getId() + accessory.id);
+        String label = accessory.name.isBlank()
+                ? "@text/discovery.%s.label [ \"%s\" ]".formatted(thingTypeUID.getId(), accessory.id)
+                : accessory.name;
+        thingDiscovered(DiscoveryResultBuilder.create(thingUID).withBridge(bridgeUID)
+                .withProperties(Map.of(idParameter, accessory.id)).withLabel(label)
+                .withRepresentationProperty(idParameter).build());
+        logger.debug("Discovered Tedee Cloud accessory {} '{}' as {}", accessory.id, label, thingUID);
     }
 
     /**

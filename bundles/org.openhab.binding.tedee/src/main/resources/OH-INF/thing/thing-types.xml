@@ -141,6 +141,31 @@
 		</config-description>
 	</thing-type>
 
+	<thing-type id="door-sensor">
+		<supported-bridge-type-refs>
+			<bridge-type-ref id="cloud-bridge"/>
+		</supported-bridge-type-refs>
+		<label>Tedee Door Sensor</label>
+		<description>State of a Tedee door sensor reported by the Tedee Cloud API.</description>
+		<semantic-equipment-tag>Sensor</semantic-equipment-tag>
+		<channels>
+			<channel id="battery" typeId="system.battery-level"/>
+			<channel id="connected-lock" typeId="connected-lock"/>
+		</channels>
+		<properties>
+			<property name="name"/>
+			<property name="serialNumber"/>
+			<property name="firmwareVersion"/>
+		</properties>
+		<representation-property>doorSensorId</representation-property>
+		<config-description>
+			<parameter name="doorSensorId" type="integer" min="1" required="true">
+				<label>Door Sensor ID</label>
+				<description>Numeric Tedee door sensor ID.</description>
+			</parameter>
+		</config-description>
+	</thing-type>
+
 	<!-- Lock control -->
 	<channel-type id="lock-switch">
 		<item-type>Switch</item-type>

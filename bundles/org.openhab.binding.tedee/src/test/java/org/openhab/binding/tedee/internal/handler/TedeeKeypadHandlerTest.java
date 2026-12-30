@@ -48,7 +48,7 @@ class TedeeKeypadHandlerTest {
         keypad.id = KEYPAD_ID;
         keypad.isConnected = true;
 
-        handler.updateKeypadData(keypad, null);
+        handler.updateAccessoryData(keypad, null);
 
         assertEquals(OnOffType.ON, handler.connectedState);
         assertEquals(UnDefType.UNDEF, handler.connectedLockState);
@@ -60,7 +60,7 @@ class TedeeKeypadHandlerTest {
         TedeeKeypad keypad = new TedeeKeypad();
         keypad.id = KEYPAD_ID;
 
-        handler.updateKeypadData(keypad, "Front door");
+        handler.updateAccessoryData(keypad, "Front door");
 
         assertEquals(UnDefType.UNDEF, handler.connectedState);
         assertEquals(UnDefType.UNDEF, handler.batteryState);
@@ -75,7 +75,7 @@ class TedeeKeypadHandlerTest {
         keypad.isConnected = true;
         keypad.batteryLevel = 80;
 
-        handler.updateKeypadData(keypad, "Front door");
+        handler.updateAccessoryData(keypad, "Front door");
 
         assertEquals(new DecimalType(80), handler.batteryState);
         assertEquals(ThingStatus.ONLINE, handler.lastStatus);
@@ -88,7 +88,7 @@ class TedeeKeypadHandlerTest {
         keypad.id = KEYPAD_ID;
         keypad.isConnected = false;
 
-        handler.updateKeypadData(keypad, null);
+        handler.updateAccessoryData(keypad, null);
 
         assertEquals(OnOffType.OFF, handler.connectedState);
         assertEquals(ThingStatusDetail.COMMUNICATION_ERROR, handler.lastDetail);
@@ -98,7 +98,7 @@ class TedeeKeypadHandlerTest {
     void shouldMarkKeypadMissingFromAccountAsGone() {
         TestableTedeeKeypadHandler handler = new TestableTedeeKeypadHandler();
 
-        handler.updateKeypadMissing(KEYPAD_ID);
+        handler.updateAccessoryMissing(KEYPAD_ID);
 
         assertEquals(ThingStatusDetail.GONE, handler.lastDetail);
     }
@@ -111,8 +111,8 @@ class TedeeKeypadHandlerTest {
         keypad.isConnected = true;
         keypad.batteryLevel = 80;
 
-        handler.updateKeypadData(keypad, "Front door");
-        handler.updateKeypadMissing(KEYPAD_ID + 1);
+        handler.updateAccessoryData(keypad, "Front door");
+        handler.updateAccessoryMissing(KEYPAD_ID + 1);
 
         assertEquals(UnDefType.UNDEF, handler.connectedState);
         assertEquals(OnOffType.OFF, handler.batteryState);
